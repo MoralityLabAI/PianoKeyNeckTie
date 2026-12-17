@@ -8,4 +8,6 @@ license.workspace = true
 pknt-circuit = { path = "../pknt-circuit" }
 pknt-ir = { path = "../pknt-ir" }
 pknt-whir = { path = "../pknt-whir" }
+postcard.workspace = true
+serde.workspace = true
 serde_json.workspace = true

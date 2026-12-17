@@ -6,6 +6,20 @@ license.workspace = true
 
 [dependencies]
 blake3.workspace = true
+p3-blake3.workspace = true
+p3-challenger.workspace = true
+p3-commit.workspace = true
+p3-dft.workspace = true
+p3-field.workspace = true
+p3-goldilocks.workspace = true
+p3-matrix.workspace = true
+p3-merkle-tree.workspace = true
+p3-multilinear-util.workspace = true
+p3-security.workspace = true
+p3-sumcheck.workspace = true
+p3-symmetric.workspace = true
+p3-whir.workspace = true
 pknt-ir = { path = "../pknt-ir" }
+postcard.workspace = true
 serde.workspace = true
 serde_json.workspace = true

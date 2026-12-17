@@ -1,23 +1,32 @@
-//! `pknt-cli`: Lane C (`zk-witness`) dumper, Rust BW0 trace differ, and Claim Card policy gate.
+//! `pknt-cli`: Lane C (`zk-witness`) dumper, Rust BW0 trace differ, Johnson-bound `p3-whir`
+//! ZKM-CC v0.1 prover/verifier (`prove`, `verify-proof`, `active-dark-memory-probe`), and Claim Card policy gate.
 
 use std::env;
 use std::fs;
 use std::path::PathBuf;
 use std::process;
+use std::time::Instant;
 
-use pknt_circuit::run_m0_witness;
+use pknt_circuit::{
+    prove_m0_zkm_bundle, run_m0_witness, verify_m0_zkm_bundle, AuditMode, AuditPolicy,
+    ZkmProofBundle,
+};
 use pknt_ir::{
     seal_fixture, verify_bw0_trace_pair, Bw0TraceDumper, LaneId, M0Fixture, PkntError, RunMode,
     ShapeProfile, ZkmClaimCard,
 };
-use pknt_whir::{TraceChallenger, WhirParams};
+use pknt_whir::{canonical_1b_dense_budget, TraceChallenger, WhirParams};
 
 fn usage() -> ! {
     eprintln!(
         "Usage:\n\
          \tpknt-cli witness-dump --fixture-dir <DIR> --opspec <TOML> --out-dir <DIR> --batch-size <N> [--mode <MODE>]\n\
          \tpknt-cli diff-traces --lhs <DIR> --rhs <DIR>\n\
-         \tpknt-cli verify-card --card <JSON>"
+         \tpknt-cli verify-card --card <JSON>\n\
+         \tpknt-cli prove --fixture-dir <DIR> --opspec <TOML> --out-dir <DIR> --batch-size <N> [--policy <JSON>] [--target-anchor-json <JSON>]\n\
+         \tpknt-cli active-dark-memory-probe --fixture-dir <DIR> --opspec <TOML> --out-dir <DIR> --batch-size <N> [--policy <JSON>] [--target-anchor-json <JSON>]\n\
+         \tpknt-cli verify-proof --proof <BIN> --card <JSON>\n\
+         \tpknt-cli stream-1b-budget"
     );
     process::exit(2);
 }
@@ -116,6 +125,160 @@ fn run() -> Result<(), PkntError> {
             );
             Ok(())
         }
+        "prove" | "active-dark-memory-probe" => {
+            let mut fixture_dir: Option<PathBuf> = None;
+            let mut opspec_path: Option<PathBuf> = None;
+            let mut out_dir: Option<PathBuf> = None;
+            let mut batch_size: Option<usize> = None;
+            let mut policy_path: Option<PathBuf> = None;
+            let mut target_anchor_path: Option<PathBuf> = None;
+
+            while let Some(arg) = args.next() {
+                match arg.as_str() {
+                    "--fixture-dir" => fixture_dir = Some(PathBuf::from(next_arg(&mut args, &arg))),
+                    "--opspec" => opspec_path = Some(PathBuf::from(next_arg(&mut args, &arg))),
+                    "--out-dir" => out_dir = Some(PathBuf::from(next_arg(&mut args, &arg))),
+                    "--batch-size" => {
+                        let s = next_arg(&mut args, &arg);
+                        batch_size = Some(s.parse::<usize>().map_err(|e| {
+                            PkntError::InvalidFixture(format!("bad --batch-size: {e}"))
+                        })?);
+                    }
+                    "--policy" => policy_path = Some(PathBuf::from(next_arg(&mut args, &arg))),
+                    "--target-anchor-json" => {
+                        target_anchor_path = Some(PathBuf::from(next_arg(&mut args, &arg)))
+                    }
+                    other => {
+                        eprintln!("Unknown flag: {other}");
+                        usage();
+                    }
+                }
+            }
+
+            let fixture_dir = fixture_dir.unwrap_or_else(|| usage());
+            let opspec_path = opspec_path.unwrap_or_else(|| usage());
+            let out_dir = out_dir.unwrap_or_else(|| usage());
+            let batch_size = batch_size.unwrap_or_else(|| usage());
+
+            let params = WhirParams::johnson_100bit();
+            params.validate()?;
+            let (fixture_digest, _) = seal_fixture(&fixture_dir, &opspec_path)?;
+            let fixture = M0Fixture::load(&fixture_dir)?;
+
+            let policy: AuditPolicy = if let Some(p) = policy_path {
+                serde_json::from_str(&fs::read_to_string(p)?)?
+            } else {
+                AuditPolicy::m0_smoke_default()
+            };
+
+            let audit_mode = if subcmd == "active-dark-memory-probe" || target_anchor_path.is_some()
+            {
+                let anchor_u: Vec<i64> = if let Some(tp) = target_anchor_path {
+                    serde_json::from_str(&fs::read_to_string(tp)?)?
+                } else {
+                    (0..fixture.meta.bridge_k)
+                        .map(|i| if i % 2 == 0 { 2048 } else { -1024 })
+                        .collect()
+                };
+                AuditMode::ActiveDarkMemoryProbe {
+                    target_anchor_u: anchor_u,
+                }
+            } else {
+                AuditMode::PassiveSafety
+            };
+
+            let t0 = Instant::now();
+            let (bundle, card) = prove_m0_zkm_bundle(
+                &fixture,
+                &fixture_digest,
+                batch_size,
+                audit_mode,
+                &policy,
+                &params,
+            )?;
+            let prove_ms = t0.elapsed().as_millis();
+
+            fs::create_dir_all(&out_dir)?;
+            let proof_bytes = postcard::to_allocvec(&bundle)
+                .map_err(|e| PkntError::InvalidFixture(format!("proof encode failed: {e}")))?;
+            let proof_path = out_dir.join("zkm_proof.bin");
+            let card_path = out_dir.join("zkm_claim_card.json");
+            fs::write(&proof_path, &proof_bytes)?;
+            fs::write(&card_path, serde_json::to_string_pretty(&card)?)?;
+
+            // Self-verify before reporting success (fail-closed)
+            let tv = Instant::now();
+            verify_m0_zkm_bundle(&bundle, &card)?;
+            let verify_ms = tv.elapsed().as_millis();
+
+            let dark_shift = bundle
+                .phase1
+                .active_dark_memory
+                .as_ref()
+                .map(|d| d.max_injected_logit_shift);
+
+            println!(
+                "{}",
+                serde_json::json!({
+                    "status": "ZKM_PROOF_EMITTED_AND_VERIFIED",
+                    "claim_tier": card.claim_tier,
+                    "prove_ms": prove_ms,
+                    "verify_ms": verify_ms,
+                    "proof_bytes": proof_bytes.len(),
+                    "model_weight_commit": card.phase0_registration_ref.model_weight_commit,
+                    "trace_checkpoint_root": card.trace_checkpoint_root,
+                    "proof_blob_hash": card.proof_blob_hash,
+                    "delta_activation_ratio_fp": card.vpd_circuit.delta_activation_ratio_fp,
+                    "nullspace_energy_ratio_fp": card.vpd_circuit.nullspace_energy_ratio_fp,
+                    "orthogonality_error_fp": card.phase0_registration_ref.calibration_gate.orthogonality_error_fp,
+                    "active_dark_memory_max_logit_shift": dark_shift,
+                    "proof_path": proof_path,
+                    "card_path": card_path
+                })
+            );
+            Ok(())
+        }
+        "verify-proof" => {
+            let mut proof_path: Option<PathBuf> = None;
+            let mut card_path: Option<PathBuf> = None;
+            while let Some(arg) = args.next() {
+                match arg.as_str() {
+                    "--proof" => proof_path = Some(PathBuf::from(next_arg(&mut args, &arg))),
+                    "--card" => card_path = Some(PathBuf::from(next_arg(&mut args, &arg))),
+                    other => {
+                        eprintln!("Unknown flag: {other}");
+                        usage();
+                    }
+                }
+            }
+            let proof_raw = fs::read(proof_path.unwrap_or_else(|| usage()))?;
+            let card_raw = fs::read_to_string(card_path.unwrap_or_else(|| usage()))?;
+            let bundle: ZkmProofBundle = postcard::from_bytes(&proof_raw).map_err(|e| {
+                PkntError::Bw0Divergence {
+                    tap_id: "proof.decode".into(),
+                    layer_idx: 0,
+                    recurrence_step: 0,
+                    reason: format!("invalid ZkmProofBundle encoding: {e}"),
+                }
+            })?;
+            let card: ZkmClaimCard = serde_json::from_str(&card_raw)?;
+
+            let tv = Instant::now();
+            verify_m0_zkm_bundle(&bundle, &card)?;
+            let verify_ms = tv.elapsed().as_millis();
+
+            println!(
+                "{}",
+                serde_json::json!({
+                    "status": "ZKM_PROOF_VERIFIED",
+                    "claim_tier": card.claim_tier,
+                    "verify_ms": verify_ms,
+                    "trace_checkpoint_root": card.trace_checkpoint_root,
+                    "proof_blob_hash": card.proof_blob_hash
+                })
+            );
+            Ok(())
+        }
         "diff-traces" => {
             let mut lhs: Option<PathBuf> = None;
             let mut rhs: Option<PathBuf> = None;
@@ -151,6 +314,16 @@ fn run() -> Result<(), PkntError> {
             let card: ZkmClaimCard = serde_json::from_str(&raw)?;
             card.validate_policy_gates()?;
             println!(r#"{{"status":"ZKM_CC_POLICY_PASS"}}"#);
+            Ok(())
+        }
+        "stream-1b-budget" => {
+            let budget = canonical_1b_dense_budget()?;
+            println!("{}", serde_json::to_string_pretty(&budget)?);
+            if !budget.fits_within_vram_budget {
+                return Err(PkntError::InvalidFixture(
+                    "1B dense streaming plan exceeded 16 GiB VRAM limit".into(),
+                ));
+            }
             Ok(())
         }
         _ => usage(),

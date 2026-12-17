@@ -1,0 +1,472 @@
+//! Haböck LogUp multiplicity lookup proof gadget over Goldilocks `F_{p^2}` + `p3-whir`.
+//!
+//! Proves that every runtime nonlinear LUT query `(key_i, val_i)` made during M0 execution
+//! (`silu_q4_12`, `rmsnorm_inv_sqrt_q4_12`, `softmax_exp_q4_12`) belongs to the pinned
+//! 65,536-entry table `T` committed in the Phase 0 static WHIR commitment.
+
+use p3_challenger::CanObserve;
+use p3_field::{BasedVectorSpace, Field, PrimeCharacteristicRing};
+use pknt_ir::{PkntError, LUT_ENTRIES};
+use pknt_whir::{
+    commit_multilinear_tables, ef_from_u64_pair, ef_to_u64_pair, goldilocks_from_i64,
+    open_at_prescribed_points, pad_poly_to_min_vars, verify_at_prescribed_points, PkntChallenger,
+    WhirCommittedSet, WhirOpeningProof, WhirParams, EF, F,
+};
+use serde::{Deserialize, Serialize};
+
+use crate::sumcheck::{
+    eq_evals_p3, eq_point_eval, prove_linear_sumcheck, prove_triple_sumcheck, sample_ef,
+    sample_ef_vec, verify_linear_sumcheck, verify_triple_sumcheck, LinearSumcheckProof,
+    TripleSumcheckProof,
+};
+
+/// Evaluates the multilinear extension of the identity index `j in [0, 2^n)` at `point` (MSB-first).
+///
+/// Since `j = sum_{b=0}^{n-1} 2^(n-1-b) * bit_b(j)` is already multilinear, its MLE at `r` is exact:
+/// `idx~(r) = sum_{b=0}^{n-1} 2^(n-1-b) * r[b]`.
+pub fn eval_identity_index_mle(point: &[EF]) -> EF {
+    let n = point.len();
+    let mut acc = EF::ZERO;
+    for (b, &r_b) in point.iter().enumerate() {
+        let weight = EF::from_u64(1_u64 << (n - 1 - b));
+        acc += weight * r_b;
+    }
+    acc
+}
+
+/// Complete Haböck LogUp cryptographic proof for a single 16-bit LUT table (`N = 65536`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LogUpTableProof {
+    pub table_name: String,
+    /// Table index inside the Phase 0 static WHIR commitment holding `T[0..65536]`.
+    pub static_lut_table_idx: usize,
+    pub num_queries: usize,
+    pub query_vars: usize,
+    /// WHIR commitment to `[keys, vals, active_mask, multiplicities]`.
+    pub input_commit: WhirCommittedSet,
+    /// WHIR commitment to `[hq_c0, hq_c1, ht_c0, ht_c1]`.
+    pub inverse_commit: WhirCommittedSet,
+    /// Shared LogUp grand sum `sum_i h_q[i] == sum_j h_t[j]`.
+    pub grand_sum: (u64, u64),
+    /// Linear sumchecks proving `sum_i h_q[i] = grand_sum` and `sum_j h_t[j] = grand_sum`.
+    pub query_sum_proof: LinearSumcheckProof,
+    pub table_sum_proof: LinearSumcheckProof,
+    /// Degree-3 zero-check: `sum_i eq(i, beta_q) * h_q[i] * (zeta - k_i - alpha*v_i) = active~(beta_q)`.
+    pub query_inv_zero_proof: TripleSumcheckProof,
+    /// Degree-3 zero-check: `sum_j eq(j, beta_t) * h_t[j] * (zeta - j - alpha*T[j]) = m~(beta_t)`.
+    pub table_inv_zero_proof: TripleSumcheckProof,
+    /// Claimed RHS evaluations opened from `input_commit`.
+    pub claimed_active_at_beta_q: (u64, u64),
+    pub claimed_m_at_beta_t: (u64, u64),
+    /// Claimed `T~(r_t_zero)` that the outer verifier MUST check against the static LUT WHIR commitment!
+    pub claimed_static_lut_eval: (u64, u64),
+    /// WHIR opening proof on `input_commit` (keys, vals, active_mask, multiplicities).
+    pub input_whir_proof: WhirOpeningProof,
+    /// WHIR opening proof on `inverse_commit` (hq_c0, hq_c1, ht_c0, ht_c1).
+    pub inverse_whir_proof: WhirOpeningProof,
+}
+
+/// Static LUT opening claim emitted by `verify_logup_table_proof` for batch check against Phase 0 static WHIR root.
+#[derive(Debug, Clone)]
+pub struct LogUpStaticLutOpening {
+    pub static_lut_table_idx: usize,
+    pub point: Vec<EF>,
+    pub eval: EF,
+}
+
+fn observe_root(challenger: &mut PkntChallenger, root: &[u8; 32]) {
+    for chunk in root.chunks_exact(8) {
+        let w = u64::from_le_bytes(chunk.try_into().unwrap());
+        challenger.observe(F::from_u64(w % pknt_ir::GOLDILOCKS_P));
+    }
+}
+
+fn split_ef_vec(vals: &[EF]) -> (Vec<F>, Vec<F>) {
+    let mut c0 = Vec::with_capacity(vals.len());
+    let mut c1 = Vec::with_capacity(vals.len());
+    for &e in vals {
+        let coeffs: &[F] = e.as_basis_coefficients_slice();
+        c0.push(coeffs[0]);
+        c1.push(coeffs[1]);
+    }
+    (c0, c1)
+}
+
+fn combine_ef(c0: EF, c1: EF) -> EF {
+    let x = EF::from_basis_coefficients_slice(&[F::ZERO, F::ONE]).expect("degree-2 basis");
+    c0 + c1 * x
+}
+
+/// Proves that every `(key, val)` in `queries` matches `table[key]` in `lut_bundle_v0_1.bin`.
+pub fn prove_logup_table(
+    table_name: &str,
+    static_lut_table_idx: usize,
+    table_i16: &[i16],
+    queries: &[(u16, i16)],
+    params: &WhirParams,
+    challenger: &mut PkntChallenger,
+) -> Result<(LogUpTableProof, LogUpStaticLutOpening), PkntError> {
+    assert_eq!(table_i16.len(), LUT_ENTRIES);
+    let min_vars = params.folding_factor as usize;
+    let table_vars = LUT_ENTRIES.trailing_zeros() as usize; // 16
+
+    // 1. Build multiplicities and padded query columns.
+    let mut mult_counts = vec![0_u64; LUT_ENTRIES];
+    let mut raw_keys = Vec::with_capacity(queries.len().max(1));
+    let mut raw_vals = Vec::with_capacity(queries.len().max(1));
+    let mut raw_active = Vec::with_capacity(queries.len().max(1));
+
+    for &(k, v) in queries {
+        if table_i16[k as usize] != v {
+            return Err(PkntError::Bw0Divergence {
+                tap_id: format!("logup.{table_name}"),
+                layer_idx: 0,
+                recurrence_step: 0,
+                reason: format!(
+                    "LogUp witness query ({k}, {v}) disagrees with pinned LUT value {}",
+                    table_i16[k as usize]
+                ),
+            });
+        }
+        mult_counts[k as usize] += 1;
+        raw_keys.push(F::from_u64(u64::from(k)));
+        raw_vals.push(goldilocks_from_i64(i64::from(v)));
+        raw_active.push(F::ONE);
+    }
+
+    let (keys_pad, query_vars) = pad_poly_to_min_vars(&raw_keys, min_vars);
+    let (vals_pad, _) = pad_poly_to_min_vars(&raw_vals, min_vars);
+    let (active_pad, _) = pad_poly_to_min_vars(&raw_active, min_vars);
+    let mult_f: Vec<F> = mult_counts.iter().map(|&m| F::from_u64(m)).collect();
+    let table_f: Vec<F> = table_i16
+        .iter()
+        .map(|&v| goldilocks_from_i64(i64::from(v)))
+        .collect();
+
+    // 2. Commit query columns + multiplicities via Johnson-bound `p3-whir`.
+    let (input_commit, input_sess) = commit_multilinear_tables(
+        &[keys_pad.clone(), vals_pad.clone(), active_pad.clone(), mult_f.clone()],
+        params,
+        &format!("pknt-logup-in-{table_name}"),
+    )?;
+    observe_root(challenger, &input_commit.root_bytes);
+
+    // 3. Sample Fiat-Shamir (alpha, zeta) AFTER committing queries & multiplicities.
+    let alpha = sample_ef(challenger);
+    let zeta = sample_ef(challenger);
+
+    // 4. Compute rational-sum inverse columns h_q and h_t over EF.
+    let q_len = keys_pad.len();
+    let mut denom_q = Vec::with_capacity(q_len);
+    let mut h_q = Vec::with_capacity(q_len);
+    for i in 0..q_len {
+        let d = zeta - (EF::from(keys_pad[i]) + alpha * EF::from(vals_pad[i]));
+        denom_q.push(d);
+        if active_pad[i] == F::ZERO {
+            h_q.push(EF::ZERO);
+        } else {
+            h_q.push(d.inverse());
+        }
+    }
+
+    let mut denom_t = Vec::with_capacity(LUT_ENTRIES);
+    let mut h_t = Vec::with_capacity(LUT_ENTRIES);
+    for j in 0..LUT_ENTRIES {
+        let d = zeta - (EF::from_u64(j as u64) + alpha * EF::from(table_f[j]));
+        denom_t.push(d);
+        if mult_counts[j] == 0 {
+            h_t.push(EF::ZERO);
+        } else {
+            h_t.push(EF::from(mult_f[j]) * d.inverse());
+        }
+    }
+
+    let (hq_c0, hq_c1) = split_ef_vec(&h_q);
+    let (ht_c0, ht_c1) = split_ef_vec(&h_t);
+
+    let (inverse_commit, inv_sess) = commit_multilinear_tables(
+        &[hq_c0, hq_c1, ht_c0, ht_c1],
+        params,
+        &format!("pknt-logup-inv-{table_name}"),
+    )?;
+    observe_root(challenger, &inverse_commit.root_bytes);
+
+    // 5. Prove grand sum balance: sum_i h_q[i] == sum_j h_t[j].
+    let (sum_q, r_q_sum, query_sum_proof) = prove_linear_sumcheck(h_q.clone(), challenger);
+    let (sum_t, r_t_sum, table_sum_proof) = prove_linear_sumcheck(h_t.clone(), challenger);
+    if sum_q != sum_t {
+        return Err(PkntError::Bw0Divergence {
+            tap_id: format!("logup.{table_name}.grand_sum"),
+            layer_idx: 0,
+            recurrence_step: 0,
+            reason: "LogUp rational grand sum mismatch between queries and table multiplicities"
+                .into(),
+        });
+    }
+
+    // 6. Query inverse zero-check at random point beta_q:
+    //    sum_i eq(i, beta_q) * h_q[i] * denom_q[i] == active~(beta_q)
+    let beta_q = sample_ef_vec(challenger, query_vars);
+    let eq_bq = eq_evals_p3(&beta_q);
+    let (claimed_active_bq, r_q_zero, query_inv_zero_proof) =
+        prove_triple_sumcheck(eq_bq, h_q, denom_q, challenger);
+
+    // 7. Table inverse zero-check at random point beta_t:
+    //    sum_j eq(j, beta_t) * h_t[j] * denom_t[j] == m~(beta_t)
+    let beta_t = sample_ef_vec(challenger, table_vars);
+    let eq_bt = eq_evals_p3(&beta_t);
+    let (claimed_m_bt, r_t_zero, table_inv_zero_proof) =
+        prove_triple_sumcheck(eq_bt, h_t, denom_t, challenger);
+
+    let static_lut_eval = pknt_whir::eval_multilinear_ext(&table_f, &r_t_zero);
+
+    // 8. Open input_commit and inverse_commit via `p3-whir` at all required points.
+    let input_queries = vec![
+        (0, r_q_zero.clone()), // keys(r_q_zero)
+        (1, r_q_zero.clone()), // vals(r_q_zero)
+        (2, beta_q),           // active(beta_q)
+        (3, beta_t),           // m(beta_t)
+    ];
+    let input_whir_proof = open_at_prescribed_points(&input_sess, &input_queries, params)?;
+
+    let inv_queries = vec![
+        (0, r_q_sum.clone()),  // hq_c0(r_q_sum)
+        (1, r_q_sum),          // hq_c1(r_q_sum)
+        (2, r_t_sum.clone()),  // ht_c0(r_t_sum)
+        (3, r_t_sum),          // ht_c1(r_t_sum)
+        (0, r_q_zero.clone()), // hq_c0(r_q_zero)
+        (1, r_q_zero),         // hq_c1(r_q_zero)
+        (2, r_t_zero.clone()), // ht_c0(r_t_zero)
+        (3, r_t_zero.clone()), // ht_c1(r_t_zero)
+    ];
+    let inverse_whir_proof = open_at_prescribed_points(&inv_sess, &inv_queries, params)?;
+
+    let proof = LogUpTableProof {
+        table_name: table_name.to_string(),
+        static_lut_table_idx,
+        num_queries: queries.len(),
+        query_vars,
+        input_commit,
+        inverse_commit,
+        grand_sum: ef_to_u64_pair(sum_q),
+        query_sum_proof,
+        table_sum_proof,
+        query_inv_zero_proof,
+        table_inv_zero_proof,
+        claimed_active_at_beta_q: ef_to_u64_pair(claimed_active_bq),
+        claimed_m_at_beta_t: ef_to_u64_pair(claimed_m_bt),
+        claimed_static_lut_eval: ef_to_u64_pair(static_lut_eval),
+        input_whir_proof,
+        inverse_whir_proof,
+    };
+    let static_opening = LogUpStaticLutOpening {
+        static_lut_table_idx,
+        point: r_t_zero,
+        eval: static_lut_eval,
+    };
+    Ok((proof, static_opening))
+}
+
+/// Cryptographically verifies a `LogUpTableProof` (all sumchecks + both local WHIR openings)
+/// and returns the `LogUpStaticLutOpening` that MUST be verified against the Phase 0 static LUT WHIR root.
+pub fn verify_logup_table_proof(
+    proof: &LogUpTableProof,
+    params: &WhirParams,
+    challenger: &mut PkntChallenger,
+) -> Result<LogUpStaticLutOpening, PkntError> {
+    let table_vars = LUT_ENTRIES.trailing_zeros() as usize;
+    observe_root(challenger, &proof.input_commit.root_bytes);
+    let alpha = sample_ef(challenger);
+    let zeta = sample_ef(challenger);
+    observe_root(challenger, &proof.inverse_commit.root_bytes);
+
+    let grand_sum = ef_from_u64_pair(proof.grand_sum.0, proof.grand_sum.1);
+    let (r_q_sum, hq_at_q_sum) = verify_linear_sumcheck(
+        grand_sum,
+        &proof.query_sum_proof,
+        challenger,
+        &format!("logup.{}.q_sum", proof.table_name),
+    )?;
+    let (r_t_sum, ht_at_t_sum) = verify_linear_sumcheck(
+        grand_sum,
+        &proof.table_sum_proof,
+        challenger,
+        &format!("logup.{}.t_sum", proof.table_name),
+    )?;
+
+    let beta_q = sample_ef_vec(challenger, proof.query_vars);
+    let active_bq =
+        ef_from_u64_pair(proof.claimed_active_at_beta_q.0, proof.claimed_active_at_beta_q.1);
+    let (r_q_zero, eq_q_val, hq_at_q_zero, denom_q_at_q_zero) = verify_triple_sumcheck(
+        active_bq,
+        &proof.query_inv_zero_proof,
+        challenger,
+        &format!("logup.{}.q_zero", proof.table_name),
+    )?;
+    if eq_point_eval(&r_q_zero, &beta_q) != eq_q_val {
+        return Err(PkntError::Bw0Divergence {
+            tap_id: format!("logup.{}.q_zero.eq", proof.table_name),
+            layer_idx: 0,
+            recurrence_step: 0,
+            reason: "query zero-check eq(r_q, beta_q) mismatch".into(),
+        });
+    }
+
+    let beta_t = sample_ef_vec(challenger, table_vars);
+    let m_bt = ef_from_u64_pair(proof.claimed_m_at_beta_t.0, proof.claimed_m_at_beta_t.1);
+    let (r_t_zero, eq_t_val, ht_at_t_zero, denom_t_at_t_zero) = verify_triple_sumcheck(
+        m_bt,
+        &proof.table_inv_zero_proof,
+        challenger,
+        &format!("logup.{}.t_zero", proof.table_name),
+    )?;
+    if eq_point_eval(&r_t_zero, &beta_t) != eq_t_val {
+        return Err(PkntError::Bw0Divergence {
+            tap_id: format!("logup.{}.t_zero.eq", proof.table_name),
+            layer_idx: 0,
+            recurrence_step: 0,
+            reason: "table zero-check eq(r_t, beta_t) mismatch".into(),
+        });
+    }
+
+    // Verify input WHIR commitment openings.
+    let input_queries = vec![
+        (0, r_q_zero.clone()),
+        (1, r_q_zero.clone()),
+        (2, beta_q),
+        (3, beta_t),
+    ];
+    let in_evals =
+        verify_at_prescribed_points(&proof.input_commit, &proof.input_whir_proof, &input_queries, params)?;
+    let key_eval = in_evals[0];
+    let val_eval = in_evals[1];
+    let verified_active_bq = in_evals[2];
+    let verified_m_bt = in_evals[3];
+
+    if verified_active_bq != active_bq || verified_m_bt != m_bt {
+        return Err(PkntError::Bw0Divergence {
+            tap_id: format!("logup.{}.rhs", proof.table_name),
+            layer_idx: 0,
+            recurrence_step: 0,
+            reason: "LogUp zero-check RHS does not match WHIR-committed active_mask / multiplicities"
+                .into(),
+        });
+    }
+
+    let expected_denom_q = zeta - (key_eval + alpha * val_eval);
+    if expected_denom_q != denom_q_at_q_zero {
+        return Err(PkntError::Bw0Divergence {
+            tap_id: format!("logup.{}.denom_q", proof.table_name),
+            layer_idx: 0,
+            recurrence_step: 0,
+            reason: "LogUp query denominator does not match WHIR-committed (key, val)".into(),
+        });
+    }
+
+    let claimed_lut =
+        ef_from_u64_pair(proof.claimed_static_lut_eval.0, proof.claimed_static_lut_eval.1);
+    let idx_eval = eval_identity_index_mle(&r_t_zero);
+    let expected_denom_t = zeta - (idx_eval + alpha * claimed_lut);
+    if expected_denom_t != denom_t_at_t_zero {
+        return Err(PkntError::Bw0Divergence {
+            tap_id: format!("logup.{}.denom_t", proof.table_name),
+            layer_idx: 0,
+            recurrence_step: 0,
+            reason: "LogUp table denominator does not match (idx, static LUT)".into(),
+        });
+    }
+
+    // Verify inverse WHIR commitment openings.
+    let inv_queries = vec![
+        (0, r_q_sum.clone()),
+        (1, r_q_sum),
+        (2, r_t_sum.clone()),
+        (3, r_t_sum),
+        (0, r_q_zero.clone()),
+        (1, r_q_zero),
+        (2, r_t_zero.clone()),
+        (3, r_t_zero.clone()),
+    ];
+    let inv_evals =
+        verify_at_prescribed_points(&proof.inverse_commit, &proof.inverse_whir_proof, &inv_queries, params)?;
+
+    if combine_ef(inv_evals[0], inv_evals[1]) != hq_at_q_sum
+        || combine_ef(inv_evals[2], inv_evals[3]) != ht_at_t_sum
+        || combine_ef(inv_evals[4], inv_evals[5]) != hq_at_q_zero
+        || combine_ef(inv_evals[6], inv_evals[7]) != ht_at_t_zero
+    {
+        return Err(PkntError::Bw0Divergence {
+            tap_id: format!("logup.{}.inv_open", proof.table_name),
+            layer_idx: 0,
+            recurrence_step: 0,
+            reason: "LogUp inverse polynomial openings disagree with sumcheck terminals".into(),
+        });
+    }
+
+    Ok(LogUpStaticLutOpening {
+        static_lut_table_idx: proof.static_lut_table_idx,
+        point: r_t_zero,
+        eval: claimed_lut,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use pknt_whir::new_p3_challenger;
+
+    #[test]
+    fn logup_proves_valid_lut_queries_and_rejects_forged_entry() {
+        let params = WhirParams::johnson_100bit();
+        let table: Vec<i16> = (0..LUT_ENTRIES)
+            .map(|i| (((i * 13) % 8192) as i32 - 4096) as i16)
+            .collect();
+        let table_f: Vec<F> = table
+            .iter()
+            .map(|&v| goldilocks_from_i64(i64::from(v)))
+            .collect();
+        let (static_commit, static_sess) =
+            commit_multilinear_tables(&[table_f], &params, "test-lut-static").unwrap();
+
+        let queries: Vec<(u16, i16)> = (0..256)
+            .map(|i| {
+                let k = ((i * 257 + 19) % LUT_ENTRIES) as u16;
+                (k, table[k as usize])
+            })
+            .collect();
+
+        let mut p_chal = new_p3_challenger(b"logup-test");
+        let (proof, static_open) =
+            prove_logup_table("silu_q4_12", 0, &table, &queries, &params, &mut p_chal).unwrap();
+        let static_whir_proof = open_at_prescribed_points(
+            &static_sess,
+            &[(0, static_open.point.clone())],
+            &params,
+        )
+        .unwrap();
+
+        // Honest verification passes
+        let mut v_chal = new_p3_challenger(b"logup-test");
+        let v_static_open = verify_logup_table_proof(&proof, &params, &mut v_chal).unwrap();
+        let verified_lut = verify_at_prescribed_points(
+            &static_commit,
+            &static_whir_proof,
+            &[(0, v_static_open.point)],
+            &params,
+        )
+        .unwrap();
+        assert_eq!(verified_lut[0], v_static_open.eval);
+
+        // Tamper 1: prover tries to prove a forged query value -> rejected at witness/prover time
+        let mut forged = queries.clone();
+        forged[0].1 = forged[0].1.wrapping_add(1);
+        let mut bad_p = new_p3_challenger(b"logup-test");
+        assert!(prove_logup_table("silu_q4_12", 0, &table, &forged, &params, &mut bad_p).is_err());
+
+        // Tamper 2: mutate grand sum in proof -> verifier rejects
+        let mut bad_proof = proof.clone();
+        bad_proof.grand_sum.0 = bad_proof.grand_sum.0.wrapping_add(1);
+        let mut bad_v = new_p3_challenger(b"logup-test");
+        assert!(verify_logup_table_proof(&bad_proof, &params, &mut bad_v).is_err());
+    }
+}

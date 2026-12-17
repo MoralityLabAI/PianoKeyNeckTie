@@ -94,6 +94,87 @@ class DivergenceReport:
     fault_class: FaultClass
 
 
+@dataclass(frozen=True)
+class BisectReport:
+    """TraceFixer-style divergence localization & desired-state intervention report."""
+
+    status: Literal["CONVERGED_BW0", "DIVERGENCE_LOCALIZED"]
+    lane_lhs: LaneId
+    lane_rhs: LaneId
+    taps_checked: int
+    first_divergent_tap_idx: int | None
+    divergence: DivergenceReport | None
+    remediation_hint: str
+    patch_coord_delta: int | None
+
+
+_FAULT_REMEDIATION: dict[FaultClass, str] = {
+    "HALF_ULP_TIE_MISMATCH": (
+        "Check round_half_up_euclid ((acc + (1 << (s-1))) >> s) vs round-to-nearest-even "
+        "or truncated division on negative half-ULP ties; enforce div_euclid in softmax."
+    ),
+    "GOLDILOCKS_MODULAR_WRAP": (
+        "Accumulator exceeded canonical centered Goldilocks lift; check signed lift "
+        "lift_signed_goldilocks and verify MAX_ABS_ACCUMULATOR <= 2^50."
+    ),
+    "HEADROOM_VIOLATION": (
+        "Accumulator exceeded 2^50 headroom ceiling (BW0-A1); insert explicit Euclidean "
+        "rescale or reduce intermediate scale shift before modular lift."
+    ),
+    "TOKEN_OR_DOC_MASK_SHIFT": (
+        "Sequence axis shifted by +/-1; verify strict sliding-window condition "
+        "(s <= t && (t - s) < window_size && doc_ids[s] == doc_ids[t]) and _rowshuf0 alignment."
+    ),
+    "GENERAL_NUMERIC_DIVERGENCE": (
+        "Inspect reduction tree order (enable batch_invariant_ops), verify explicit "
+        "--attention-impl flash|xla (never auto), and check LUT/weight BLAKE3 pins."
+    ),
+}
+
+
+def bw0_bisect(
+    lhs_dir: Path,
+    rhs_dir: Path,
+    expected_fixture_digest: str,
+    expected_lut_digest: str,
+) -> BisectReport:
+    """TraceFixer-style bisection across mandatory tap points localizing first divergence."""
+    lhs_meta, _ = load_trace(lhs_dir)
+    rhs_meta, _ = load_trace(rhs_dir)
+    div = diff_traces(lhs_dir, rhs_dir, expected_fixture_digest, expected_lut_digest)
+    if div is None:
+        return BisectReport(
+            status="CONVERGED_BW0",
+            lane_lhs=lhs_meta.lane_id,
+            lane_rhs=rhs_meta.lane_id,
+            taps_checked=len(lhs_meta.checkpoints),
+            first_divergent_tap_idx=None,
+            divergence=None,
+            remediation_hint="All mandatory taps match bitwise (diff_max == 0).",
+            patch_coord_delta=0,
+        )
+    tap_idx = next(
+        (
+            i
+            for i, ck in enumerate(lhs_meta.checkpoints)
+            if ck.tap_id == div.tap_id
+            and ck.layer_idx == div.layer_idx
+            and ck.recurrence_step == div.recurrence_step
+        ),
+        0,
+    )
+    return BisectReport(
+        status="DIVERGENCE_LOCALIZED",
+        lane_lhs=div.lane_lhs,
+        lane_rhs=div.lane_rhs,
+        taps_checked=tap_idx + 1,
+        first_divergent_tap_idx=tap_idx,
+        divergence=div,
+        remediation_hint=_FAULT_REMEDIATION[div.fault_class],
+        patch_coord_delta=div.lhs_val - div.rhs_val,
+    )
+
+
 def _load_toml(path: Path) -> dict:
     text = path.read_text(encoding="utf-8")
     if tomllib is not None:
@@ -437,6 +518,14 @@ def main(argv: list[str] | None = None) -> None:
     p_diff.add_argument("--fixture-dir", type=Path, required=True)
     p_diff.add_argument("--opspec", type=Path, required=True)
 
+    p_bisect = sub.add_parser(
+        "bisect", help="TraceFixer-style bisection pinpointing first divergent tap and remediation"
+    )
+    p_bisect.add_argument("--lhs", type=Path, required=True)
+    p_bisect.add_argument("--rhs", type=Path, required=True)
+    p_bisect.add_argument("--fixture-dir", type=Path, required=True)
+    p_bisect.add_argument("--opspec", type=Path, required=True)
+
     p_seal = sub.add_parser("seal", help="Print canonical fixture and LUT BLAKE3 digests")
     p_seal.add_argument("--fixture-dir", type=Path, required=True)
     p_seal.add_argument("--opspec", type=Path, required=True)
@@ -462,16 +551,47 @@ def main(argv: list[str] | None = None) -> None:
         if report is not None:
             raise SystemExit(f"BW0 DIFF FAILED: {report}")
         print(json.dumps({"status": "BW0_DIFF_ZERO", "fixture_digest": fixture_digest}, indent=2))
+    elif args.command == "bisect":
+        fixture_digest, lut_digest = seal_fixture(args.fixture_dir, args.opspec)
+        bisect = bw0_bisect(args.lhs, args.rhs, fixture_digest, lut_digest)
+        payload = {
+            "status": bisect.status,
+            "lane_lhs": bisect.lane_lhs,
+            "lane_rhs": bisect.lane_rhs,
+            "taps_checked": bisect.taps_checked,
+            "first_divergent_tap_idx": bisect.first_divergent_tap_idx,
+            "remediation_hint": bisect.remediation_hint,
+            "patch_coord_delta": bisect.patch_coord_delta,
+            "divergence": (
+                None
+                if bisect.divergence is None
+                else {
+                    "tap_id": bisect.divergence.tap_id,
+                    "layer_idx": bisect.divergence.layer_idx,
+                    "recurrence_step": bisect.divergence.recurrence_step,
+                    "max_abs_diff": bisect.divergence.max_abs_diff,
+                    "first_coord": list(bisect.divergence.first_coord),
+                    "lhs_val": bisect.divergence.lhs_val,
+                    "rhs_val": bisect.divergence.rhs_val,
+                    "fault_class": bisect.divergence.fault_class,
+                }
+            ),
+        }
+        print(json.dumps(payload, indent=2))
+        if bisect.status != "CONVERGED_BW0":
+            raise SystemExit(1)
     elif args.command == "seal":
         fixture_digest, lut_digest = seal_fixture(args.fixture_dir, args.opspec)
         print(json.dumps({"fixture_digest": fixture_digest, "opspec_lut_digest": lut_digest}, indent=2))
 
 
 __all__ = [
+    "BisectReport",
     "Bw0TraceMeta",
     "CheckpointRecord",
     "DivergenceReport",
     "ShapeProfile",
+    "bw0_bisect",
     "diff_traces",
     "load_trace",
     "rescale_euclid_i64",

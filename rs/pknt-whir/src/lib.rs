@@ -1,10 +1,28 @@
-//! Deterministic Fiat-Shamir `TraceChallenger` and Johnson-bound WHIR parameter contract.
+//! Deterministic Fiat-Shamir `TraceChallenger`, Johnson-bound `p3-whir` PCS,
+//! and host-RAM streaming commitments for PianoKeyNeckTie.
+
+pub mod pcs;
+pub mod streaming;
 
 use std::fs;
 use std::path::Path;
 
 use pknt_ir::{PkntError, GOLDILOCKS_P};
 use serde::{Deserialize, Serialize};
+
+pub use pcs::{
+    build_johnson_whir_pcs, commit_multilinear_tables, ef_from_u64_pair, ef_to_u64_pair,
+    eval_multilinear_ext, goldilocks_from_i64, goldilocks_to_u64, new_p3_challenger,
+    open_at_prescribed_points, pad_poly_to_min_vars, verify_at_prescribed_points,
+    PkntChallenger, PkntCommitment, PkntPcsProof, PkntWhirPcs, WhirCommittedSet, WhirOpeningProof,
+    WhirProverSession, EF, F,
+};
+pub use streaming::{
+    canonical_1b_dense_budget, plan_1b_streaming_budget, verify_slab_inclusion,
+    verify_streamed_slab_opening, HostRamCodewordStreamer, SlabInclusionProof,
+    StreamedSlabOpening, StreamedStaticCommitment, StreamingBudgetReport,
+    DEFAULT_VRAM_BUDGET_BYTES,
+};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct WhirParams {

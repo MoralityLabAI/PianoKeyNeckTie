@@ -10,9 +10,23 @@ repository = "https://github.com/MoralityLabAI/PianoKeyNeckTie"
 
 [workspace.dependencies]
 blake3 = "1.5"
+postcard = { version = "1.1", features = ["alloc"] }
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
 thiserror = "2.0"
+p3-blake3 = "0.8.0"
+p3-challenger = "0.8.0"
+p3-commit = "0.8.0"
+p3-dft = "0.8.0"
+p3-field = "0.8.0"
+p3-goldilocks = "0.8.0"
+p3-matrix = "0.8.0"
+p3-merkle-tree = "0.8.0"
+p3-multilinear-util = "0.8.0"
+p3-security = "0.8.0"
+p3-sumcheck = "0.8.0"
+p3-symmetric = "0.8.0"
+p3-whir = { version = "0.8.0", features = ["parallel"] }
 
 [profile.release]
 opt-level = 3
