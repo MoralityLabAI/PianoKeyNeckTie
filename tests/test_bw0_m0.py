@@ -26,7 +26,13 @@ from pknt.oracle.otc import OracleRefutationRound, OracleTranscriptContract, Sta
 REPO_ROOT = Path(__file__).resolve().parents[1]
 FIXTURE_DIR = REPO_ROOT / "tests" / "fixtures" / "m0_swiglu_1l"
 OPSPEC_PATH = REPO_ROOT / "specs" / "zk_opspec_v0_1.toml"
-RUST_BIN = REPO_ROOT / "rs" / "target" / "release" / "pknt-cli"
+RUST_BIN = (
+    REPO_ROOT
+    / "rs"
+    / "target"
+    / "release"
+    / ("pknt-cli.exe" if sys.platform == "win32" else "pknt-cli")
+)
 
 
 @pytest.fixture(scope="session")

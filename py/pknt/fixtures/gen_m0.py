@@ -169,7 +169,7 @@ def generate_m0_fixture(out_dir: Path, seed: int = M0_SEED, write_parquet: bool 
         "tokens_bin_blake3": blake3_hex(tokens_bytes),
     }
     row_shuffle_text = json.dumps(row_shuffle, indent=2)
-    (out_dir / "row_shuffle.json").write_text(row_shuffle_text, encoding="utf-8")
+    (out_dir / "row_shuffle.json").write_text(row_shuffle_text, encoding="utf-8", newline="\n")
 
     delta_frob_sq = int(np.sum(Delta_i64 * Delta_i64))
     wdown_scaled_sq = int(np.sum((W_down.astype(np.int64) << s_v) ** 2))
@@ -204,7 +204,9 @@ def generate_m0_fixture(out_dir: Path, seed: int = M0_SEED, write_parquet: bool 
         "weight_tensors": weight_entries,
         "token_tensors": token_entries,
     }
-    (out_dir / "m0_fixture.json").write_text(json.dumps(meta, indent=2), encoding="utf-8")
+    (out_dir / "m0_fixture.json").write_text(
+        json.dumps(meta, indent=2), encoding="utf-8", newline="\n"
+    )
     return meta
 
 
