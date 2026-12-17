@@ -1,0 +1,10 @@
+{
+  "dataset_ref": "m0_swiglu_1l_rowshuf0",
+  "seed": 20261217,
+  "num_rows": 32,
+  "row_width": 16,
+  "has_doc_ids": true,
+  "eos_token_id": 511,
+  "bos_policy": "none",
+  "tokens_bin_blake3": "0x0669deaca8f2a733f46829a5abcd43f6c1b23c88bcf80fde5129f8b41ae549a6"
+}

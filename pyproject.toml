@@ -1,0 +1,51 @@
+[build-system]
+requires = ["setuptools>=69.0", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "pknt"
+version = "0.1.0"
+description = "PianoKeyNeckTie: Standardized ZK-MechInterp proving stack (BW0, VPD, Tinker KL0, Platonic Bridges, WHIR)"
+readme = "README.md"
+requires-python = ">=3.10"
+license = { text = "Apache-2.0" }
+authors = [{ name = "MoralityLabAI" }]
+dependencies = [
+  "numpy>=1.26",
+  "pydantic>=2.7",
+  "blake3>=0.4",
+  "tomli>=2.0; python_version < '3.11'",
+]
+
+[project.optional-dependencies]
+gpu = [
+  "torch>=2.4",
+  "safetensors>=0.4",
+]
+parquet = [
+  "pyarrow>=16.0",
+]
+oracle = [
+  "sae-lens>=4.0",
+  "transformer-lens>=2.0",
+]
+dev = [
+  "pytest>=8.0",
+  "ruff>=0.6",
+  "mypy>=1.11",
+]
+
+[project.scripts]
+pknt-bw0 = "pknt.bw0.harness:main"
+pknt-gen-m0 = "pknt.fixtures.gen_m0:main"
+
+[tool.setuptools.packages.find]
+where = ["py"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra"
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"

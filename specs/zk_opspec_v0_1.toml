@@ -1,0 +1,100 @@
+schema_version = "zk_opspec/0.1"
+name = "pknt-goldilocks-w8a16-baseline"
+
+[field]
+name = "goldilocks"
+modulus_u64 = 18446744069414584321
+modulus_hex = "0xffffffff00000001"
+extension_degree = 2
+extension_non_residue = 7
+challenge_security_bits = 128
+max_abs_accumulator = 1125899906842624
+signed_lift_rule = "canonical_centered"
+
+[quantization]
+ratio_fp_scale = 10000
+truncation_rule = "round_half_up_euclid"
+accumulator_dtype = "int64"
+lm_head_narrowing_allowed = false
+
+[quantization.weights]
+dtype = "int8"
+bits = 8
+frac_bits = 7
+format = "Q1.7"
+scale_granularity = "per_output_channel"
+
+[quantization.activations]
+dtype = "int16"
+bits = 16
+frac_bits = 12
+format = "Q4.12"
+min_val = -32768
+max_val = 32767
+
+[quantization.vpd_factors]
+dtype = "int16"
+bits = 16
+frac_bits = 12
+format = "Q4.12"
+delta_scale_shift_s_v = 12
+
+[quantization.platonic_bridge]
+dtype = "int32"
+signed_bits = 20
+frac_bits = 16
+format = "Q4.16"
+subspace_dim_k = 256
+nullspace_check_mode = "conservative_pythagoras"
+
+[logup_tables]
+magic = "PKNTLUT1"
+version = 1
+index_bits = 16
+table_entries = 65536
+entry_dtype = "int16_le"
+lut_bundle_filename = "lut_bundle_v0_1.bin"
+tables = [
+  "range_u16",
+  "silu_q4_12",
+  "rmsnorm_inv_sqrt_q4_12",
+  "softmax_exp_q4_12",
+]
+
+[determinism]
+require_batch_invariant_mode = true
+allowed_attention_impls = ["flash", "xla"]
+forbid_auto_attention_impl = true
+require_row_shuffled_parquet = true
+required_dataset_suffix = "_rowshuf0"
+test_batch_sizes = [1, 2, 7, 16, 32]
+
+[freivalds]
+mode = "tensor_multilinear"
+repetitions_m = 1
+max_batched_matrices = 140
+
+[whir]
+soundness_regime = "johnson_bound"
+target_security_bits = 100
+initial_rate_inv = 4
+folding_factor = 4
+pow_grinding_bits = 16
+merkle_hash = "blake3"
+split_static_dynamic_commitments = true
+stream_static_codeword_from_host_ram = true
+
+[bw0_taps]
+schema_version = "bw0_trace/0.1"
+dtype = "int64_le"
+mandatory_taps = [
+  "01_post_rmsnorm_attn",
+  "02_post_attn_out",
+  "03_post_rmsnorm_mlp",
+  "04_post_swiglu_hidden",
+  "05_post_vpd_split.delta_z_S",
+  "05_post_vpd_split.delta_z_Sbar",
+  "05_post_vpd_split.delta_z_delta",
+  "06_post_mlp_residual",
+  "07_final_logits",
+]

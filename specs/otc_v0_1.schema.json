@@ -1,0 +1,105 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/MoralityLabAI/PianoKeyNeckTie/specs/otc_v0_1.schema.json",
+  "title": "OracleTranscriptContract",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "target_model_commit",
+    "concept_registry_id",
+    "target_attention_impl",
+    "ci_attention_impl",
+    "ci_attention_mask",
+    "base_corpus_shard",
+    "converged_focus_shard",
+    "calibration_probe_shard",
+    "max_delta_frobenius_ratio_fp",
+    "max_delta_logit_shift_fp",
+    "max_delta_activation_ratio_fp",
+    "pgd_audit_ladder_steps",
+    "rounds"
+  ],
+  "$defs": {
+    "hex32": { "type": "string", "pattern": "^0x[0-9a-f]{64}$" },
+    "unit_fp": { "type": "integer", "minimum": 0, "maximum": 10000 },
+    "staged_shard_pin": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "dataset_ref",
+        "parquet_merkle_root",
+        "row_shuffle_json_hash",
+        "tokenizer_rev_hash",
+        "row_width",
+        "has_doc_ids",
+        "eos_token_id",
+        "bos_policy",
+        "num_rows"
+      ],
+      "properties": {
+        "dataset_ref": { "type": "string", "pattern": "^[a-z0-9_\\-]+_rowshuf0$" },
+        "parquet_merkle_root": { "$ref": "#/$defs/hex32" },
+        "row_shuffle_json_hash": { "$ref": "#/$defs/hex32" },
+        "tokenizer_rev_hash": { "$ref": "#/$defs/hex32" },
+        "row_width": { "type": "integer", "minimum": 16, "maximum": 131072 },
+        "has_doc_ids": { "type": "boolean" },
+        "eos_token_id": { "type": "integer" },
+        "bos_policy": { "enum": ["none", "prepend_explicit"] },
+        "num_rows": { "type": "integer", "minimum": 1 }
+      }
+    }
+  },
+  "properties": {
+    "schema_version": { "const": "otc/0.1" },
+    "target_model_commit": { "$ref": "#/$defs/hex32" },
+    "concept_registry_id": { "type": "string", "minLength": 1 },
+    "target_attention_impl": { "enum": ["flash", "xla"] },
+    "ci_attention_impl": { "enum": ["flash", "xla"] },
+    "ci_attention_mask": { "enum": ["bidirectional", "causal"] },
+    "base_corpus_shard": { "$ref": "#/$defs/staged_shard_pin" },
+    "converged_focus_shard": { "$ref": "#/$defs/staged_shard_pin" },
+    "calibration_probe_shard": { "$ref": "#/$defs/staged_shard_pin" },
+    "max_delta_frobenius_ratio_fp": { "$ref": "#/$defs/unit_fp" },
+    "max_delta_logit_shift_fp": { "type": "integer", "minimum": 0 },
+    "max_delta_activation_ratio_fp": { "$ref": "#/$defs/unit_fp" },
+    "pgd_audit_ladder_steps": {
+      "type": "array",
+      "items": { "type": "integer", "minimum": 1 },
+      "minItems": 1
+    },
+    "rounds": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "round_index",
+          "sae_release_tag",
+          "target_hook_name",
+          "target_latent_ids",
+          "mined_shard",
+          "delta_latent_spike_rate_fp",
+          "complement_latent_spike_rate_fp"
+        ],
+        "properties": {
+          "round_index": { "type": "integer", "minimum": 0 },
+          "sae_release_tag": { "type": "string", "minLength": 1 },
+          "target_hook_name": { "type": "string", "minLength": 1 },
+          "target_latent_ids": {
+            "type": "array",
+            "minItems": 1,
+            "items": { "type": "integer", "minimum": 0 }
+          },
+          "mined_shard": { "$ref": "#/$defs/staged_shard_pin" },
+          "delta_latent_spike_rate_fp": { "$ref": "#/$defs/unit_fp" },
+          "complement_latent_spike_rate_fp": { "$ref": "#/$defs/unit_fp" },
+          "carried_pgd_source_hash": {
+            "anyOf": [{ "$ref": "#/$defs/hex32" }, { "type": "null" }]
+          }
+        }
+      }
+    }
+  }
+}

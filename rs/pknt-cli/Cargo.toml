@@ -1,0 +1,11 @@
+[package]
+name = "pknt-cli"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+pknt-circuit = { path = "../pknt-circuit" }
+pknt-ir = { path = "../pknt-ir" }
+pknt-whir = { path = "../pknt-whir" }
+serde_json.workspace = true

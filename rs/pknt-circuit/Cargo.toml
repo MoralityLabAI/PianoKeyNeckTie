@@ -1,0 +1,10 @@
+[package]
+name = "pknt-circuit"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+blake3.workspace = true
+pknt-ir = { path = "../pknt-ir" }
+pknt-whir = { path = "../pknt-whir" }

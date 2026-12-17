@@ -1,0 +1,111 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/MoralityLabAI/PianoKeyNeckTie/specs/zkm_cc_v0_1.schema.json",
+  "title": "ZkmClaimCard",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "claim_tier",
+    "phase0_registration_ref",
+    "vpd_circuit",
+    "trace_checkpoint_root",
+    "proof_blob_hash"
+  ],
+  "$defs": {
+    "hex32": { "type": "string", "pattern": "^0x[0-9a-f]{64}$" },
+    "unit_fp": { "type": "integer", "minimum": 0, "maximum": 10000 }
+  },
+  "properties": {
+    "schema_version": { "const": "zkm-cc/0.1" },
+    "claim_tier": {
+      "enum": ["TIER_1_EXECUTION_EXACT", "TIER_2_CAUSAL_STATISTICAL", "TIER_3_ACTIVE_DARK_MEMORY"]
+    },
+    "phase0_registration_ref": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "model_weight_commit",
+        "vpd_decomposition_commit",
+        "delta_residual_commit",
+        "bridge_transform_commit",
+        "otc_manifest_hash",
+        "pgd_source_bank_commit",
+        "hook_site",
+        "calibration_gate",
+        "registration_proof_hash"
+      ],
+      "properties": {
+        "model_weight_commit": { "$ref": "#/$defs/hex32" },
+        "vpd_decomposition_commit": { "$ref": "#/$defs/hex32" },
+        "delta_residual_commit": { "$ref": "#/$defs/hex32" },
+        "bridge_transform_commit": { "$ref": "#/$defs/hex32" },
+        "otc_manifest_hash": { "$ref": "#/$defs/hex32" },
+        "pgd_source_bank_commit": { "$ref": "#/$defs/hex32" },
+        "hook_site": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["layer_index", "recurrence_step", "stream_position"],
+          "properties": {
+            "layer_index": { "type": "integer", "minimum": 0 },
+            "recurrence_step": { "type": "integer", "minimum": 0 },
+            "stream_position": { "type": "string", "minLength": 1 }
+          }
+        },
+        "calibration_gate": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "probe_suite_hash",
+            "num_probes",
+            "interventional_swap_rate_fp",
+            "min_swap_threshold_fp",
+            "orthogonality_error_fp",
+            "scale_factor"
+          ],
+          "properties": {
+            "probe_suite_hash": { "$ref": "#/$defs/hex32" },
+            "num_probes": { "type": "integer", "minimum": 1 },
+            "interventional_swap_rate_fp": { "$ref": "#/$defs/unit_fp" },
+            "min_swap_threshold_fp": { "$ref": "#/$defs/unit_fp" },
+            "orthogonality_error_fp": { "$ref": "#/$defs/unit_fp" },
+            "scale_factor": { "const": 10000 }
+          }
+        },
+        "registration_proof_hash": { "$ref": "#/$defs/hex32" }
+      }
+    },
+    "vpd_circuit": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "total_components_k",
+        "active_mask_commit",
+        "active_count_b",
+        "ablation_challenge_seed",
+        "forced_delta_source_zero",
+        "ablation_logit_delta_fp",
+        "max_logit_delta_fp",
+        "delta_activation_ratio_fp",
+        "max_delta_activation_ratio_fp",
+        "nullspace_energy_ratio_fp",
+        "max_nullspace_ratio_fp"
+      ],
+      "properties": {
+        "total_components_k": { "type": "integer", "minimum": 1 },
+        "active_mask_commit": { "$ref": "#/$defs/hex32" },
+        "active_count_b": { "type": "integer", "minimum": 1 },
+        "ablation_challenge_seed": { "$ref": "#/$defs/hex32" },
+        "forced_delta_source_zero": { "type": "boolean" },
+        "ablation_logit_delta_fp": { "type": "integer", "minimum": 0 },
+        "max_logit_delta_fp": { "type": "integer", "minimum": 0 },
+        "delta_activation_ratio_fp": { "$ref": "#/$defs/unit_fp" },
+        "max_delta_activation_ratio_fp": { "$ref": "#/$defs/unit_fp" },
+        "nullspace_energy_ratio_fp": { "$ref": "#/$defs/unit_fp" },
+        "max_nullspace_ratio_fp": { "$ref": "#/$defs/unit_fp" }
+      }
+    },
+    "trace_checkpoint_root": { "$ref": "#/$defs/hex32" },
+    "proof_blob_hash": { "$ref": "#/$defs/hex32" }
+  }
+}
