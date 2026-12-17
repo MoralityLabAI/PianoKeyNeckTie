@@ -1,73 +1,90 @@
 # PianoKeyNeckTie (`pknt`)
 
-Standardized Zero-Knowledge Mechanistic Interpretability (`ZKM-CC v0.1`) tying deterministic fixed-point GPU execution, Goodfire parameter decomposition (VPD), Tinker KL0 low-rank adaptation, and Platonic coordinate bridges into a single Plonky3 / `whir-p3` proving stack.
+Standardized Zero-Knowledge Mechanistic Interpretability (`ZKM-CC v0.1`) tying deterministic fixed-point GPU execution, Goodfire parameter decomposition (VPD), Tinker KL0 low-rank adaptation, and Platonic coordinate bridges into a single Plonky3 `0.8.0` / Johnson-bound `p3-whir` proving stack.
 
 ## Architecture
 
 `PianoKeyNeckTie` splits exploratory interpretability from finite-field proving at two strict boundaries:
 
-1. **Interactive Oracle Boundary (`OTC v0.1`):** SAELens runs strictly off-circuit as an untrusted CEGAR oracle to focus concept evals, mine contrastive `_rowshuf0` Parquet shards, and harvest worst-case PGD adversarial sources. No SAE runtime code enters the ZK circuit.
-2. **Unified Low-Rank Prover Seam (`LowRank-IR` + `ZK-OpSpec`):** Goodfire `param-decomp` rank-one factors $(u_i, v_i)$, explicit residual matrices $\Delta^l$, Tinker KL0 LoRA adapters $(A, B)$, and frozen Platonic Procrustes bridges $(P_k, R, M_A)$ compile into one fixed-point container checked for bitwise-zero (`BW0`) parity before proving.
+1. **Interactive Oracle Boundary (`OTC v0.1`):** SAELens (and optional NNceptor/vLLM capture hooks) runs strictly off-circuit as an untrusted CEGAR oracle to focus concept evals, mine contrastive `_rowshuf0` Parquet shards, and harvest worst-case 160-step carried PGD adversarial sources. Zero SAE code enters `rs/pknt-circuit` or `rs/pknt-whir`.
+2. **Unified Low-Rank Prover Seam (`LowRank-IR` + `ZK-OpSpec`):** Goodfire `param-decomp` rank-one factors $(U, V)$, explicit residual matrices $\Delta^l$, Tinker KL0 LoRA adapters $(A, B)$, and frozen Platonic Procrustes bridges $(P_k, R, \mu_A, M_A)$ compile through fail-closed `BW0-V4` `QuantGate` into one fixed-point container checked for bitwise-zero (`BW0`) parity before proving.
 
 | Seam | Contract | Producer | Consumer | Non-Negotiable Invariant |
 | :--- | :--- | :--- | :--- | :--- |
-| **Determinism** | `specs/zk_opspec_v0_1.toml` | `py/pknt/opspec` | Batch-invariant GPU + `rs/pknt-circuit` | `diff_max == 0` across GPU, VPD int oracle, and Rust witness generator (`BW0`). |
-| **Oracle Handoff** | `specs/otc_v0_1.schema.json` | `py/pknt/oracle` (SAELens) | `param-decomp` + Phase 0 | Immutable `_rowshuf0` shard Merkle roots and carried PGD source bank; zero SAE code in ZK. |
-| **Unified Weights** | `LowRank-IR` | `py/pknt/compiler` | `rs/pknt-whir` | Single factored format for VPD $(u_i, v_i)$, Tinker LoRA $(A, B)$, and audited $\Delta^l$. |
-| **Attestation** | `specs/zkm_cc_v0_1.schema.json` | `rs/pknt-cli` | External / on-chain verifier | Phase 0 freezes $T_A$ and R3 swap rate before Phase 1 audits execute with forced $s_\Delta = 0$. |
+| **Determinism** | `specs/zk_opspec_v0_1.toml` | `py/pknt/opspec` | Batch-invariant GPU + `rs/pknt-circuit` | `diff_max == 0` across GPU, VPD int oracle, and Rust witness generator (`BW0` + `bw0-bisect`). |
+| **Oracle Handoff** | `specs/otc_v0_1.schema.json` | `py/pknt/oracle` (`cegar.py`) | `param-decomp` + Phase 0 | Immutable `_rowshuf0` Parquet shard Merkle roots and 160-step carried PGD bank; zero SAE code in ZK. |
+| **Unified Weights** | `LowRank-IR` (`quant_gate.py`) | `py/pknt/compiler` | `rs/pknt-whir` + `rs/pknt-circuit` | Single factored format for VPD $(U, V)$, Tinker LoRA $(A, B)$, and audited $\Delta^l$; rejects mixed-dtype checkpoints. |
+| **Semantic Bridge** | `py/pknt/bridge/procrustes.py` | Phase 0 PCA + Procrustes | `rs/pknt-circuit` + `rs/pknt-cli` | R2 orthonormality, R3 interventional swap calibration (defeating 5%-depth passive trap), I2c conservative Pythagoras, and Tier-3 `ACTIVE_DARK_MEMORY_PROBE`. |
+| **Attestation** | `specs/zkm_cc_v0_1.schema.json` | `rs/pknt-cli` (`p3-whir`) | External / on-chain verifier | Split static/dynamic Johnson-bound `p3-whir` ($\ge 100$-bit, $\rho_0 = 1/4$, $k_{\text{fold}} = 4$, 16-bit PoW), forced $s_\Delta = 0$, Haböck LogUp, and host-RAM streaming for 1B dense proving under 16 GiB VRAM. |
 
 ## Repository Layout
 
 ```text
 PianoKeyNeckTie/
-├── AGY_HANDOFF.md                # Direct implementation brief & invariants for coding agents
+├── AGY_HANDOFF.md                # Implementation brief & engineering invariants
 ├── pyproject.toml                # Python package manifest (`pknt`)
+├── reports/
+│   └── M0_M3_VERIFICATION_REPORT.md # Measured M0-M3 verification & telemetry report
 ├── specs/
 │   ├── zk_opspec_v0_1.toml       # Goldilocks W8A16 scales, rounding, LogUp table pins
 │   ├── otc_v0_1.schema.json      # Oracle Transcript Contract JSON schema
 │   └── zkm_cc_v0_1.schema.json   # Claim Card Phase 0 + Phase 1 receipt schema
 ├── py/pknt/
 │   ├── opspec/                   # Hashing (BLAKE3), LUT builder, M0 fixed-point block, Lane A
-│   ├── oracle/                   # Torch-free Pydantic v2 OTC v0.1 contract schema
-│   ├── compiler/                 # Lane B (param-decomp VPD int oracle, fail-closed checks)
+│   ├── oracle/                   # Torch-free Pydantic v2 OTC v0.1 + off-circuit CEGAR oracle loop
+│   ├── compiler/                 # Lane B VPD int oracle + BW0-V4 QuantGate & LowRank-IR compiler
+│   ├── bridge/                   # Top-k PCA + orthogonal Procrustes + R2/R3 swap + dark-memory prep
 │   ├── fixtures/                 # Deterministic M0 single-layer SwiGLU + LUT generator
-│   └── bw0/                      # Bitwise-0 three-lane differential conformance harness
+│   └── bw0/                      # Bitwise-0 three-lane differential harness & TraceFixer `bw0-bisect`
 ├── rs/
-│   ├── Cargo.toml                # Rust workspace (pknt-ir, pknt-circuit, pknt-whir, pknt-cli)
-│   ├── pknt-ir/                  # Goldilocks lift, Euclidean rescale, LUT loader, BW0 dumper
-│   ├── pknt-circuit/             # Goldilocks F_p / F_{p^2} M0 witness + R1-Delta tensor-Freivalds
-│   ├── pknt-whir/                # Deterministic TraceChallenger + Johnson-bound WHIR config
-│   └── pknt-cli/                 # `witness-dump`, `diff-traces`, `verify-card`
+│   ├── Cargo.toml                # Rust workspace wired to Plonky3 0.8.0 (`p3-goldilocks`, `p3-whir`, `p3-blake3`, ...)
+│   ├── pknt-ir/                  # Goldilocks lift, Euclidean rescale, LUT loader, BW0 dumper, Claim Card gates
+│   ├── pknt-whir/                # Johnson-bound `p3-whir` PCS, BLAKE3 Merkle MMCS, host-RAM 1B codeword streamer
+│   ├── pknt-circuit/             # Plonky3 Goldilocks M0 witness, `FactoredMatMul` sumcheck, Haböck LogUp, Phase 0/1 ZKM prover & verifier
+│   └── pknt-cli/                 # `witness-dump`, `diff-traces`, `verify-card`, `prove`, `verify-proof`, `active-dark-memory-probe`, `stream-1b-budget`
 └── tests/
     ├── fixtures/m0_swiglu_1l/    # Pre-generated pinned M0 weights, LUT bundle & _rowshuf0 tokens
-    └── test_bw0_m0.py            # End-to-end M0 conformance test suite
+    ├── test_bw0_m0.py            # M0 conformance test suite (9 tests)
+    └── test_m1_m2_m3_e2e.py      # End-to-end M1 + M2 + M3 integration & trust-boundary suite (5 tests)
 ```
 
-## Quickstart (M0 End-to-End BW0 Gate)
+## Quickstart (M0–M3 End-to-End Verification)
 
 ```bash
 # 1. Install Python package (editable)
 pip install -e ".[dev]"
 
-# 2. Build Rust workspace (Lane C: Goldilocks witness + R1-Delta tensor-Freivalds)
-cd rs && cargo test && cargo build --release && cd ..
+# 2. Build & test Rust workspace (Plonky3 0.8.0 + Johnson-bound p3-whir + 5-case BW0-W3 tamper matrix + 1B streaming)
+cd rs && cargo test --release && cargo build --release && cd ..
 
-# 3. Generate (or verify) the deterministic M0 fixture
-python -m pknt.fixtures.gen_m0 --out-dir tests/fixtures/m0_swiglu_1l
-
-# 4. Run full three-lane BW0 differential conformance gate across B in [1, 2, 7, 16, 32]
+# 3. Run full three-lane BW0 differential conformance gate across B in [1, 2, 7, 16, 32]
 python -m pknt.bw0.harness verify \
   --fixture-dir tests/fixtures/m0_swiglu_1l \
   --opspec specs/zk_opspec_v0_1.toml \
   --rust-bin rs/target/release/pknt-cli
 
-# 5. Run unit + BW0 test suite (including prefill-vs-KV-decode, sliding window, and negative tamper)
-pytest -v tests/test_bw0_m0.py
+# 4. Run TraceFixer-style divergence bisection between two trace dirs
+python -m pknt.bw0.harness bisect \
+  --lhs <ref_trace_dir> --rhs <actual_trace_dir> \
+  --fixture-dir tests/fixtures/m0_swiglu_1l --opspec specs/zk_opspec_v0_1.toml
+
+# 5. Generate & cryptographically verify a Phase 0 + Phase 1 ZKM-CC v0.1 proof (Passive or Tier-3 Active Dark Memory)
+./rs/target/release/pknt-cli prove \
+  --fixture-dir <calibrated_lowrank_ir_dir> \
+  --opspec specs/zk_opspec_v0_1.toml \
+  --out-dir out_proof --batch-size 2 --policy policy.json
+./rs/target/release/pknt-cli verify-proof --proof out_proof/zkm_proof.bin --card out_proof/zkm_claim_card.json
+
+# 6. Inspect canonical 1B dense host-RAM RS codeword streaming budget (<= 16 GiB VRAM)
+./rs/target/release/pknt-cli stream-1b-budget
+
+# 7. Run complete Python M0 + M1 + M2 + M3 test suite
+pytest -v
 ```
 
-## Milestones
+## Milestones (All Completed & Verified)
 
-- **M0 (`BW0` Single-Block Parity — Bootstrapped Here):** 1-layer dense SwiGLU block (`d=256, d_ff=512, K=64, k=32, window_size=8`) achieving `diff_max == 0` across Lane A (`gpu-bi-fp`), Lane B (`vpd-oracle-int`), and Lane C (`zk-witness`), plus `m=1` tensor-Freivalds R1-$\Delta$ over $\mathbb{F}_{p^2}$.
-- **M1 (FactoredMatMul + `whir-p3` Prover):** Wire Plonky3 sumcheck gadgets (`FactoredMatMul`, R1-$\Delta$, I2-$\Delta$ suffix prover, LogUp multiplicity verification) to Johnson-bound `whir-p3` commitments.
-- **M2 (SAELens CEGAR Loop):** Wire `py/pknt/oracle` to mine contrastive `_rowshuf0` Parquet shards and 160-step carried PGD banks, driving $\Delta^l$ activation leakage under contract cap.
-- **M3 (Platonic Bridge + 1B Streaming):** Add R2 orthogonality sumcheck, R3 interventional swap calibration (`k=256`), and host-RAM streaming for the static weight Reed-Solomon codeword on 16 GB VRAM workstations.
+- **M0 (`BW0` Single-Block Parity — Verified):** 1-layer dense SwiGLU block (`d=256, d_ff=512, K=64, k=32, window_size=8`) achieving exact `diff_max == 0` across Lane A (`gpu-bi-fp`), Lane B (`vpd-oracle-int`), and Lane C (`zk-witness`), plus `bw0-bisect` divergence localization and `m=1` tensor-Freivalds R1-$\Delta$ over $\mathbb{F}_{p^2}$.
+- **M1 (`FactoredMatMul` + Haböck LogUp + Johnson-Bound `p3-whir` Prover — Verified):** Wired Plonky3 `0.8.0` (`p3-goldilocks`, `p3-field`, `p3-challenger`, `p3-blake3`, `p3-merkle-tree`, `p3-sumcheck`, `p3-whir`) with split static/dynamic commitments ($\ge 100$-bit `SecurityAssumption::JohnsonBound`, $\rho_0 = 1/4$, $k_{\text{fold}} = 4$, 16-bit PoW grinding), unified `FactoredMatMul` sumcheck (VPD + Tinker KL0 LoRA), Haböck LogUp proofs for all three 65,536-entry nonlinear LUTs, R1-$\Delta$ / R2 / I2-$\Delta$ ($s_\Delta = 0$) / I2c proving, and cryptographic rejection across all 5 `BW0-W3` tamper cases.
+- **M2 (SAELens / NNceptor CEGAR Loop & `BW0-V4` `QuantGate` — Verified):** Implemented off-circuit `py/pknt/oracle/cegar.py` emitting `_rowshuf0` Parquet shards (`pyarrow`) + 160-step carried PGD source banks + `otc/0.1` manifests driving $\Delta^l$ leakage under contract caps (`731 fp` Frobenius / `771 fp` activation), plus fail-closed `py/pknt/compiler/quant_gate.py` rejecting mixed-dtype checkpoints, NaN/Inf, `--attention-impl auto`, and non-`_rowshuf0` datasets.
+- **M3 (Platonic Bridge R2/R3, Tier-3 `ACTIVE_DARK_MEMORY_PROBE`, & 1B Streaming — Verified):** Implemented `py/pknt/bridge/procrustes.py` (top-$k=256$ PCA + orthogonal Procrustes + fused $M_A$ + R2 orthonormality + R3 interventional swap calibration defeating the 5%-depth passive similarity trap), `ACTIVE_DARK_MEMORY_PROBE` (`TIER_3_ACTIVE_DARK_MEMORY`) proving/verification in `pknt-cli`, and `HostRamCodewordStreamer` in `rs/pknt-whir/src/streaming.rs` reducing a 1.07B-parameter static RS codeword from `32.0 GiB` unstreamed to `2.50 GiB` peak device working memory (6.4× under the `16 GiB` VRAM ceiling).
