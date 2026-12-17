@@ -1,0 +1,113 @@
+{
+  "elapsed_seconds": 90.16,
+  "hook_layer": 16,
+  "metrics": {
+    "max_abs_geo_cosine_active_S": 0.445823,
+    "max_abs_test_pearson_r_active_S": 0.959796,
+    "max_abs_test_pearson_r_refusal_sae": 0.959796,
+    "top_component_bridges": [
+      {
+        "best_func_sae_feature": 253,
+        "best_func_test_pearson_r": -0.959796,
+        "best_geo_cosine": 0.119154,
+        "best_geo_sae_feature": 496,
+        "best_refusal_sae_feature": 253,
+        "refusal_sae_geo_cosine": -0.028569,
+        "refusal_sae_test_pearson_r": -0.959796,
+        "vpd_component": 0
+      },
+      {
+        "best_func_sae_feature": 253,
+        "best_func_test_pearson_r": 0.84369,
+        "best_geo_cosine": -0.314976,
+        "best_geo_sae_feature": 319,
+        "best_refusal_sae_feature": 253,
+        "refusal_sae_geo_cosine": 0.185232,
+        "refusal_sae_test_pearson_r": 0.84369,
+        "vpd_component": 1
+      },
+      {
+        "best_func_sae_feature": 471,
+        "best_func_test_pearson_r": 0.467111,
+        "best_geo_cosine": -0.346571,
+        "best_geo_sae_feature": 178,
+        "best_refusal_sae_feature": 499,
+        "refusal_sae_geo_cosine": 0.036729,
+        "refusal_sae_test_pearson_r": 0.394883,
+        "vpd_component": 2
+      },
+      {
+        "best_func_sae_feature": 253,
+        "best_func_test_pearson_r": -0.8006,
+        "best_geo_cosine": 0.274255,
+        "best_geo_sae_feature": 235,
+        "best_refusal_sae_feature": 253,
+        "refusal_sae_geo_cosine": -0.208002,
+        "refusal_sae_test_pearson_r": -0.8006,
+        "vpd_component": 3
+      },
+      {
+        "best_func_sae_feature": 253,
+        "best_func_test_pearson_r": 0.89347,
+        "best_geo_cosine": 0.418842,
+        "best_geo_sae_feature": 138,
+        "best_refusal_sae_feature": 253,
+        "refusal_sae_geo_cosine": 0.216231,
+        "refusal_sae_test_pearson_r": 0.89347,
+        "vpd_component": 5
+      },
+      {
+        "best_func_sae_feature": 138,
+        "best_func_test_pearson_r": -0.658094,
+        "best_geo_cosine": 0.305938,
+        "best_geo_sae_feature": 384,
+        "best_refusal_sae_feature": 138,
+        "refusal_sae_geo_cosine": -0.178655,
+        "refusal_sae_test_pearson_r": -0.658094,
+        "vpd_component": 6
+      },
+      {
+        "best_func_sae_feature": 253,
+        "best_func_test_pearson_r": 0.905277,
+        "best_geo_cosine": -0.445823,
+        "best_geo_sae_feature": 216,
+        "best_refusal_sae_feature": 253,
+        "refusal_sae_geo_cosine": 0.179762,
+        "refusal_sae_test_pearson_r": 0.905277,
+        "vpd_component": 7
+      },
+      {
+        "best_func_sae_feature": 253,
+        "best_func_test_pearson_r": 0.833351,
+        "best_geo_cosine": 0.302484,
+        "best_geo_sae_feature": 337,
+        "best_refusal_sae_feature": 253,
+        "refusal_sae_geo_cosine": 0.165982,
+        "refusal_sae_test_pearson_r": 0.833351,
+        "vpd_component": 8
+      },
+      {
+        "best_func_sae_feature": 93,
+        "best_func_test_pearson_r": -0.841529,
+        "best_geo_cosine": 0.393877,
+        "best_geo_sae_feature": 205,
+        "best_refusal_sae_feature": 93,
+        "refusal_sae_geo_cosine": -0.008258,
+        "refusal_sae_test_pearson_r": -0.841529,
+        "vpd_component": 11
+      },
+      {
+        "best_func_sae_feature": 319,
+        "best_func_test_pearson_r": -0.50634,
+        "best_geo_cosine": 0.325143,
+        "best_geo_sae_feature": 300,
+        "best_refusal_sae_feature": 138,
+        "refusal_sae_geo_cosine": 0.03873,
+        "refusal_sae_test_pearson_r": 0.4516,
+        "vpd_component": 12
+      }
+    ]
+  },
+  "parent_receipt_sha256": "d39f888c035e8fec1bb42d3abb999068635eece30431faa893284823a7af2b3c",
+  "stage": "06_vpd_sae_bridge"
+}

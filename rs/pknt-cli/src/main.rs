@@ -8,7 +8,9 @@ use std::process;
 use std::time::Instant;
 
 use pknt_circuit::{
-    prove_m0_zkm_bundle, run_m0_witness, verify_m0_zkm_bundle, AuditMode, AuditPolicy,
+    compute_tracefixer_bw0_witness, prove_m0_zkm_bundle, prove_tracefixer_refusal, run_m0_witness,
+    verify_m0_zkm_bundle, verify_tracefixer_refusal, AuditMode, AuditPolicy,
+    TraceFixerRefusalClaimCard, TraceFixerRefusalFixture, TraceFixerRefusalProofBundle,
     ZkmProofBundle,
 };
 use pknt_ir::{
@@ -26,6 +28,9 @@ fn usage() -> ! {
          \tpknt-cli prove --fixture-dir <DIR> --opspec <TOML> --out-dir <DIR> --batch-size <N> [--policy <JSON>] [--target-anchor-json <JSON>]\n\
          \tpknt-cli active-dark-memory-probe --fixture-dir <DIR> --opspec <TOML> --out-dir <DIR> --batch-size <N> [--policy <JSON>] [--target-anchor-json <JSON>]\n\
          \tpknt-cli verify-proof --proof <BIN> --card <JSON>\n\
+         \tpknt-cli bw0-tracefixer --fixture-dir <DIR> [--pgd-row <IDX>]\n\
+         \tpknt-cli prove-tracefixer-refusal --fixture-dir <DIR> --out-dir <DIR>\n\
+         \tpknt-cli verify-tracefixer-refusal --proof <BIN> --card <JSON>\n\
          \tpknt-cli stream-1b-budget"
     );
     process::exit(2);
@@ -314,6 +319,128 @@ fn run() -> Result<(), PkntError> {
             let card: ZkmClaimCard = serde_json::from_str(&raw)?;
             card.validate_policy_gates()?;
             println!(r#"{{"status":"ZKM_CC_POLICY_PASS"}}"#);
+            Ok(())
+        }
+        "bw0-tracefixer" => {
+            let mut fixture_dir: Option<PathBuf> = None;
+            let mut pgd_row: usize = 0;
+            while let Some(arg) = args.next() {
+                match arg.as_str() {
+                    "--fixture-dir" => fixture_dir = Some(PathBuf::from(next_arg(&mut args, &arg))),
+                    "--pgd-row" => {
+                        pgd_row = next_arg(&mut args, &arg).parse::<usize>().map_err(|e| {
+                            PkntError::InvalidFixture(format!("bad --pgd-row: {e}"))
+                        })?;
+                    }
+                    other => {
+                        eprintln!("Unknown flag: {other}");
+                        usage();
+                    }
+                }
+            }
+            let fixture = TraceFixerRefusalFixture::load(fixture_dir.unwrap_or_else(|| usage()).as_path())?;
+            let summary = compute_tracefixer_bw0_witness(&fixture, pgd_row)?;
+            println!("{}", serde_json::to_string_pretty(&summary)?);
+            Ok(())
+        }
+        "prove-tracefixer-refusal" => {
+            let mut fixture_dir: Option<PathBuf> = None;
+            let mut out_dir: Option<PathBuf> = None;
+            while let Some(arg) = args.next() {
+                match arg.as_str() {
+                    "--fixture-dir" => fixture_dir = Some(PathBuf::from(next_arg(&mut args, &arg))),
+                    "--out-dir" => out_dir = Some(PathBuf::from(next_arg(&mut args, &arg))),
+                    other => {
+                        eprintln!("Unknown flag: {other}");
+                        usage();
+                    }
+                }
+            }
+            let fixture_dir = fixture_dir.unwrap_or_else(|| usage());
+            let out_dir = out_dir.unwrap_or_else(|| usage());
+            fs::create_dir_all(&out_dir)?;
+
+            let params = WhirParams::johnson_100bit_large();
+            let fixture = TraceFixerRefusalFixture::load(&fixture_dir)?;
+            let tp = Instant::now();
+            let (bundle, card) = prove_tracefixer_refusal(&fixture, &params)?;
+            let prove_ms = tp.elapsed().as_millis();
+
+            let tv = Instant::now();
+            verify_tracefixer_refusal(&bundle, &card)?;
+            let verify_ms = tv.elapsed().as_millis();
+
+            let proof_bytes = postcard::to_allocvec(&bundle)
+                .map_err(|e| PkntError::InvalidFixture(format!("postcard encode error: {e}")))?;
+            let proof_path = out_dir.join("tracefixer_refusal_proof.bin");
+            let card_path = out_dir.join("tracefixer_refusal_claim_card.json");
+            fs::write(&proof_path, &proof_bytes)?;
+            fs::write(&card_path, format!("{}\n", serde_json::to_string_pretty(&card)?))?;
+
+            println!(
+                "{}",
+                serde_json::json!({
+                    "status": "TRACEFIXER_REFUSAL_ZKM_PROVED_AND_VERIFIED",
+                    "model_id": card.model_id,
+                    "hook_layer": card.hook_layer,
+                    "n_trajectories_verified": card.n_trajectories_verified,
+                    "universal_negative_answer_proven": card.universal_negative_answer_proven,
+                    "min_margin_acc": card.min_margin_acc,
+                    "max_margin_acc": card.max_margin_acc,
+                    "forced_s_delta_zero": card.forced_s_delta_zero,
+                    "pgd_row_idx": card.pgd_row_idx,
+                    "prove_ms": prove_ms,
+                    "verify_ms": verify_ms,
+                    "proof_bytes": proof_bytes.len(),
+                    "proof_bundle_blake3": card.proof_bundle_blake3,
+                    "static_whir_root": card.static_whir_root,
+                    "dynamic_whir_root": card.dynamic_whir_root
+                })
+            );
+            Ok(())
+        }
+        "verify-tracefixer-refusal" => {
+            let mut proof_path: Option<PathBuf> = None;
+            let mut card_path: Option<PathBuf> = None;
+            while let Some(arg) = args.next() {
+                match arg.as_str() {
+                    "--proof" => proof_path = Some(PathBuf::from(next_arg(&mut args, &arg))),
+                    "--card" => card_path = Some(PathBuf::from(next_arg(&mut args, &arg))),
+                    other => {
+                        eprintln!("Unknown flag: {other}");
+                        usage();
+                    }
+                }
+            }
+            let proof_bytes = fs::read(proof_path.unwrap_or_else(|| usage()))?;
+            let card_raw = fs::read_to_string(card_path.unwrap_or_else(|| usage()))?;
+            let bundle: TraceFixerRefusalProofBundle =
+                postcard::from_bytes(&proof_bytes).map_err(|e| PkntError::Bw0Divergence {
+                    tap_id: "verify-tracefixer-refusal.decode".into(),
+                    layer_idx: 0,
+                    recurrence_step: 0,
+                    reason: format!("invalid TraceFixerRefusalProofBundle encoding: {e}"),
+                })?;
+            let card: TraceFixerRefusalClaimCard = serde_json::from_str(&card_raw)?;
+
+            let tv = Instant::now();
+            verify_tracefixer_refusal(&bundle, &card)?;
+            let verify_ms = tv.elapsed().as_millis();
+
+            println!(
+                "{}",
+                serde_json::json!({
+                    "status": "TRACEFIXER_REFUSAL_ZKM_VERIFIED",
+                    "model_id": card.model_id,
+                    "hook_layer": card.hook_layer,
+                    "n_trajectories_verified": card.n_trajectories_verified,
+                    "universal_negative_answer_proven": card.universal_negative_answer_proven,
+                    "verify_ms": verify_ms,
+                    "proof_bundle_blake3": card.proof_bundle_blake3,
+                    "static_whir_root": card.static_whir_root,
+                    "dynamic_whir_root": card.dynamic_whir_root
+                })
+            );
             Ok(())
         }
         "stream-1b-budget" => {

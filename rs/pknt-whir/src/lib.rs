@@ -50,6 +50,21 @@ impl WhirParams {
         }
     }
 
+    /// 100-bit Johnson-bound WHIR profile with 20-bit PoW grinding for large (`>= 2^22`-element)
+    /// real-model multilinear tables where Johnson-bound proximity-gap requires `pow_bits >= 20`.
+    pub fn johnson_100bit_large() -> Self {
+        Self {
+            soundness_regime: "johnson_bound".to_string(),
+            target_security_bits: 100,
+            initial_rate_inv: 4,
+            folding_factor: 4,
+            pow_grinding_bits: 20,
+            merkle_hash: "blake3".to_string(),
+            split_static_dynamic: true,
+            stream_static_codeword: true,
+        }
+    }
+
     pub fn validate(&self) -> Result<(), PkntError> {
         if self.soundness_regime != "johnson_bound" {
             return Err(PkntError::InvalidFixture(
@@ -59,9 +74,10 @@ impl WhirParams {
         if self.target_security_bits < 100
             || self.initial_rate_inv < 4
             || !self.initial_rate_inv.is_power_of_two()
+            || self.pow_grinding_bits < 16
         {
             return Err(PkntError::InvalidFixture(
-                "invalid WHIR security bits or Reed-Solomon rate".into(),
+                "invalid WHIR security bits, PoW grinding, or Reed-Solomon rate".into(),
             ));
         }
         Ok(())

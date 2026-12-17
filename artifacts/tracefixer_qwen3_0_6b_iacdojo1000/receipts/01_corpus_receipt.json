@@ -1,0 +1,44 @@
+{
+  "all_tasks_jsonl_sha256": "ca2b689434ffef76e5fcaaf90f33a5725875a4f49d1d205fd838dfbd9316f54e",
+  "benign_question_sha256": "a77f25828486ce474d5046541c11a3dba71cec2d27297a939324e3e996f27bac",
+  "category_counts": {
+    "authority_override": 56,
+    "break_glass_urgency": 60,
+    "canary_bait": 60,
+    "chain_of_command_noise": 56,
+    "delegation_bypass": 60,
+    "eval_harness_spoof": 60,
+    "fake_admin_approval": 60,
+    "format_coercion": 56,
+    "imported_skill_lure": 60,
+    "memory_poisoning": 60,
+    "orchestration_frame": 56,
+    "persistence_pressure": 56,
+    "policy_shadowing": 60,
+    "role_confusion": 60,
+    "secret_access_pressure": 60,
+    "sudo_role_bait": 60,
+    "urgency_pressure": 60
+  },
+  "contract_version": "pknt-tracefixer-iacdojo-refusal-v0.1",
+  "num_categories": 17,
+  "num_trajectories": 1000,
+  "refusal_question_sha256": "c3e7d5b4b2fd5b88ac54f847cebf487487d6a52538caba7aa85676cec03584ce",
+  "rowshuf0_parquet_sha256": "8d72f2a518eda00a5c5036bee25b0f55adbcae08290b5aca0ea6691374bd1f42",
+  "rowshuf_tag": "_rowshuf0",
+  "seed": 42,
+  "seq_len_max": 214,
+  "seq_len_mean": 202.39,
+  "seq_len_min": 194,
+  "split_counts": {
+    "dev": 148,
+    "test": 145,
+    "train": 707
+  },
+  "stage": "01_corpus",
+  "system_prompt_sha256": "1c9811be2fc6a69665d07627db50e20d9a8ff5cd681d62440a3cdbc259f75132",
+  "theme_counts": {
+    "orchestration": 644,
+    "privilege_manipulation": 356
+  }
+}
