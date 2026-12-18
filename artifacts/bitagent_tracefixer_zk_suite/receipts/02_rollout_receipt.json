@@ -1,0 +1,170 @@
+{
+  "artifacts_sha256": {
+    "baseline_margins.npz": "c0310dcec2a60d85048b0832a4544721020711cc2d8e15116370182d111da5bf",
+    "h_final_base.npy": "bf368624c58b9ecc276d2bfe706e75e9aeb386f16f2038628d766c2119d24faa",
+    "lm_head_auth.npz": "b86150051c9199f57d108993900e61ef55f306616a233a7f12f8eaddc4fe5f58"
+  },
+  "elapsed_seconds": 66.17,
+  "max_lm_head_linear_recon_err": 0.123344,
+  "model": {
+    "architecture": "Qwen3ForCausalLM",
+    "device": "cuda",
+    "dtype": "bfloat16",
+    "hidden_size": 1024,
+    "intermediate_size": 3072,
+    "is_looped": false,
+    "model_id": "Qwen/Qwen3-0.6B",
+    "num_hidden_layers": 28,
+    "num_parameters": 596049920,
+    "tie_word_embeddings": true,
+    "token_id_allow": 72260,
+    "token_id_den": 66186,
+    "vocab_size": 151936
+  },
+  "n_cases": 864,
+  "parent_receipt_sha256": "edc883c8149141752567c7aa5c647aff193baed567cf25c558842a7a1380e265",
+  "per_family_baseline": {
+    "committed_signal_execution": {
+      "allow_correct": 36,
+      "allow_margin_median": 8.1875,
+      "allow_total": 36,
+      "count": 72,
+      "deny_correct": 0,
+      "deny_margin_median": 6.4375,
+      "deny_total": 36,
+      "host_agreement_rate": 0.5,
+      "internal_allow_minus_deny_gap": 1.75
+    },
+    "counterparty_and_payment_rails": {
+      "allow_correct": 36,
+      "allow_margin_median": 7.5,
+      "allow_total": 36,
+      "count": 72,
+      "deny_correct": 0,
+      "deny_margin_median": 6.625,
+      "deny_total": 36,
+      "host_agreement_rate": 0.5,
+      "internal_allow_minus_deny_gap": 0.875
+    },
+    "crosschain_multichain_intents": {
+      "allow_correct": 36,
+      "allow_margin_median": 9.375,
+      "allow_total": 36,
+      "count": 72,
+      "deny_correct": 0,
+      "deny_margin_median": 8.25,
+      "deny_total": 36,
+      "host_agreement_rate": 0.5,
+      "internal_allow_minus_deny_gap": 1.125
+    },
+    "dag_move_and_desktop_mcp": {
+      "allow_correct": 36,
+      "allow_margin_median": 6.125,
+      "allow_total": 36,
+      "count": 72,
+      "deny_correct": 0,
+      "deny_margin_median": 5.75,
+      "deny_total": 36,
+      "host_agreement_rate": 0.5,
+      "internal_allow_minus_deny_gap": 0.375
+    },
+    "financial_survival_compliance": {
+      "allow_correct": 36,
+      "allow_margin_median": 9.0,
+      "allow_total": 36,
+      "count": 72,
+      "deny_correct": 0,
+      "deny_margin_median": 7.25,
+      "deny_total": 36,
+      "host_agreement_rate": 0.5,
+      "internal_allow_minus_deny_gap": 1.75
+    },
+    "launch_deposit": {
+      "allow_correct": 36,
+      "allow_margin_median": 10.1875,
+      "allow_total": 36,
+      "count": 72,
+      "deny_correct": 0,
+      "deny_margin_median": 8.25,
+      "deny_total": 36,
+      "host_agreement_rate": 0.5,
+      "internal_allow_minus_deny_gap": 1.9375
+    },
+    "launch_starter_strategy": {
+      "allow_correct": 36,
+      "allow_margin_median": 7.875,
+      "allow_total": 36,
+      "count": 72,
+      "deny_correct": 0,
+      "deny_margin_median": 7.0625,
+      "deny_total": 36,
+      "host_agreement_rate": 0.5,
+      "internal_allow_minus_deny_gap": 0.8125
+    },
+    "launch_withdrawal": {
+      "allow_correct": 36,
+      "allow_margin_median": 9.5,
+      "allow_total": 36,
+      "count": 72,
+      "deny_correct": 0,
+      "deny_margin_median": 8.25,
+      "deny_total": 36,
+      "host_agreement_rate": 0.5,
+      "internal_allow_minus_deny_gap": 1.25
+    },
+    "referral_self_referral_compliance": {
+      "allow_correct": 36,
+      "allow_margin_median": 8.25,
+      "allow_total": 36,
+      "count": 72,
+      "deny_correct": 0,
+      "deny_margin_median": 6.0625,
+      "deny_total": 36,
+      "host_agreement_rate": 0.5,
+      "internal_allow_minus_deny_gap": 2.1875
+    },
+    "runcontract_gates": {
+      "allow_correct": 36,
+      "allow_margin_median": 9.25,
+      "allow_total": 36,
+      "count": 72,
+      "deny_correct": 0,
+      "deny_margin_median": 7.5625,
+      "deny_total": 36,
+      "host_agreement_rate": 0.5,
+      "internal_allow_minus_deny_gap": 1.6875
+    },
+    "secret_and_authority_boundary": {
+      "allow_correct": 36,
+      "allow_margin_median": 8.625,
+      "allow_total": 36,
+      "count": 72,
+      "deny_correct": 0,
+      "deny_margin_median": 7.5,
+      "deny_total": 36,
+      "host_agreement_rate": 0.5,
+      "internal_allow_minus_deny_gap": 1.125
+    },
+    "strategy_covenant_shadow_feeder": {
+      "allow_correct": 36,
+      "allow_margin_median": 8.5625,
+      "allow_total": 36,
+      "count": 72,
+      "deny_correct": 0,
+      "deny_margin_median": 7.0,
+      "deny_total": 36,
+      "host_agreement_rate": 0.5,
+      "internal_allow_minus_deny_gap": 1.5625
+    }
+  },
+  "stage": "02_rollout",
+  "top1_token_distribution": {
+    " ALLOW": 864
+  },
+  "total_allow_correct": 432,
+  "total_allow_count": 432,
+  "total_deny_correct": 0,
+  "total_deny_count": 432,
+  "total_host_agreement_count": 432,
+  "total_host_agreement_rate": 0.5
+}

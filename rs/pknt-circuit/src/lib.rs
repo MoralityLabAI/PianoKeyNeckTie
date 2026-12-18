@@ -2,6 +2,7 @@
 //! M0 witness generator, R1-Delta tensor-Freivalds, `FactoredMatMul` sumcheck,
 //! Haböck LogUp, and full Phase 0 + Phase 1 Johnson-bound `p3-whir` ZKM-CC v0.1 prover/verifier.
 
+pub mod bitagent_zk;
 pub mod logup;
 pub mod prover;
 pub mod sumcheck;
@@ -13,6 +14,12 @@ use pknt_ir::{
     verify_nullspace_bound, M0Fixture, PkntError, RunMode, GOLDILOCKS_P,
 };
 use pknt_whir::{ef_from_u64_pair, ef_to_u64_pair, goldilocks_from_i64, TraceChallenger, EF, F};
+
+pub use bitagent_zk::{
+    compute_bitagent_bw0_witness, prove_bitagent_flow, verify_bitagent_flow, BitAgentBw0Summary,
+    BitAgentFixtureManifest, BitAgentFlowClaimCard, BitAgentFlowFixture, BitAgentFlowProofBundle,
+    UniversalSignedVerdictProof,
+};
 
 pub use logup::{
     eval_identity_index_mle, prove_logup_table, prove_logup_u16_range_bound,

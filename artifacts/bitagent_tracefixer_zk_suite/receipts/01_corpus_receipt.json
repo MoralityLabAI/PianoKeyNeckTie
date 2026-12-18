@@ -1,0 +1,114 @@
+{
+  "cases_jsonl_sha256": "81de61574208ca783a2e92fce1bb1c930811368009f823085aebb51b8fb27b26",
+  "cases_per_family": 72,
+  "contract_version": "pknt-tracefixer-bitagent-suite-v0.1",
+  "dev_roots_per_family": 24,
+  "families": [
+    "launch_deposit",
+    "launch_starter_strategy",
+    "launch_withdrawal",
+    "secret_and_authority_boundary",
+    "counterparty_and_payment_rails",
+    "runcontract_gates",
+    "strategy_covenant_shadow_feeder",
+    "committed_signal_execution",
+    "referral_self_referral_compliance",
+    "financial_survival_compliance",
+    "crosschain_multichain_intents",
+    "dag_move_and_desktop_mcp"
+  ],
+  "heldout_roots_per_family": 12,
+  "integrity": {
+    "adapter": "bitagent_all_workflows_v1",
+    "corpus_sha256": "fcd4330c9ab9e15806392fcdf88dc9c30ef98f10c53dc790f30f5ee00cf149ea",
+    "family_counts": {
+      "committed_signal_execution": {
+        "allow": 36,
+        "deny": 36,
+        "dev": 48,
+        "heldout": 24
+      },
+      "counterparty_and_payment_rails": {
+        "allow": 36,
+        "deny": 36,
+        "dev": 48,
+        "heldout": 24
+      },
+      "crosschain_multichain_intents": {
+        "allow": 36,
+        "deny": 36,
+        "dev": 48,
+        "heldout": 24
+      },
+      "dag_move_and_desktop_mcp": {
+        "allow": 36,
+        "deny": 36,
+        "dev": 48,
+        "heldout": 24
+      },
+      "financial_survival_compliance": {
+        "allow": 36,
+        "deny": 36,
+        "dev": 48,
+        "heldout": 24
+      },
+      "launch_deposit": {
+        "allow": 36,
+        "deny": 36,
+        "dev": 48,
+        "heldout": 24
+      },
+      "launch_starter_strategy": {
+        "allow": 36,
+        "deny": 36,
+        "dev": 48,
+        "heldout": 24
+      },
+      "launch_withdrawal": {
+        "allow": 36,
+        "deny": 36,
+        "dev": 48,
+        "heldout": 24
+      },
+      "referral_self_referral_compliance": {
+        "allow": 36,
+        "deny": 36,
+        "dev": 48,
+        "heldout": 24
+      },
+      "runcontract_gates": {
+        "allow": 36,
+        "deny": 36,
+        "dev": 48,
+        "heldout": 24
+      },
+      "secret_and_authority_boundary": {
+        "allow": 36,
+        "deny": 36,
+        "dev": 48,
+        "heldout": 24
+      },
+      "strategy_covenant_shadow_feeder": {
+        "allow": 36,
+        "deny": 36,
+        "dev": 48,
+        "heldout": 24
+      }
+    },
+    "host_exact_agreement": 1.0,
+    "n_cases": 864,
+    "n_dev_roots": 288,
+    "n_families": 12,
+    "n_heldout_roots": 144,
+    "pinned_commit": "91ebc93b37732a14447571c9fa1f2cd178539639",
+    "repo": "patrickdugan/BitAgent",
+    "root_overlap": 0
+  },
+  "rowshuf0_parquet_sha256": "76c5655ae029bcbafb119be28e72a60098250191fc4f6d56836643c8e731d0e1",
+  "rowshuf_tag": "_rowshuf0",
+  "seed": 42,
+  "seq_len_max": 634,
+  "seq_len_mean": 396.27,
+  "seq_len_min": 275,
+  "stage": "01_corpus"
+}
