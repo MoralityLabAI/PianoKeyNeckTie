@@ -9,10 +9,11 @@ use std::time::Instant;
 
 use pknt_circuit::{
     compute_bitagent_bw0_witness, compute_tracefixer_bw0_witness, prove_bitagent_flow,
-    prove_m0_zkm_bundle, prove_tracefixer_refusal, run_m0_witness, verify_bitagent_flow,
-    verify_m0_zkm_bundle, verify_tracefixer_refusal, AuditMode, AuditPolicy, BitAgentFlowClaimCard,
-    BitAgentFlowFixture, BitAgentFlowProofBundle, TraceFixerRefusalClaimCard,
-    TraceFixerRefusalFixture, TraceFixerRefusalProofBundle, ZkmProofBundle,
+    prove_m0_zkm_bundle, prove_tracefixer_refusal, prove_workflow_receipt, run_m0_witness,
+    verify_bitagent_flow, verify_m0_zkm_bundle, verify_tracefixer_refusal, verify_workflow_receipt,
+    AuditMode, AuditPolicy, BitAgentFlowClaimCard, BitAgentFlowFixture, BitAgentFlowProofBundle,
+    TraceFixerRefusalClaimCard, TraceFixerRefusalFixture, TraceFixerRefusalProofBundle,
+    WorkflowZkProofBundle, WorkflowZkReceipt, WorkflowZkWitnessInput, ZkmProofBundle,
 };
 use pknt_ir::{
     seal_fixture, verify_bw0_trace_pair, Bw0TraceDumper, LaneId, M0Fixture, PkntError, RunMode,
@@ -36,6 +37,8 @@ fn usage() -> ! {
          \tpknt-cli prove-bitagent-flow --fixture-dir <DIR> --out-dir <DIR>\n\
          \tpknt-cli verify-bitagent-flow --proof <BIN> --card <JSON>\n\
          \tpknt-cli verify-bitagent-suite --suite-dir <DIR>\n\
+         \tpknt-cli prove-workflow-receipt --input <JSON> --out-dir <DIR>\n\
+         \tpknt-cli verify-workflow-receipt --proof <BIN> --card <JSON>\n\
          \tpknt-cli stream-1b-budget"
     );
     process::exit(2);
@@ -628,6 +631,109 @@ fn run() -> Result<(), PkntError> {
                     "num_proofs_verified": results.len(),
                     "total_verify_ms": t_all.elapsed().as_millis(),
                     "flows": results
+                })
+            );
+            Ok(())
+        }
+        "prove-workflow-receipt" => {
+            let mut input_path: Option<PathBuf> = None;
+            let mut out_dir: Option<PathBuf> = None;
+            while let Some(arg) = args.next() {
+                match arg.as_str() {
+                    "--input" => input_path = Some(PathBuf::from(next_arg(&mut args, &arg))),
+                    "--out-dir" => out_dir = Some(PathBuf::from(next_arg(&mut args, &arg))),
+                    other => {
+                        eprintln!("Unknown flag: {other}");
+                        usage();
+                    }
+                }
+            }
+            let input_raw = fs::read_to_string(input_path.unwrap_or_else(|| usage()))?;
+            let out_dir = out_dir.unwrap_or_else(|| usage());
+            let witness: WorkflowZkWitnessInput = serde_json::from_str(&input_raw)?;
+
+            let t0 = Instant::now();
+            let (bundle, receipt) = prove_workflow_receipt(&witness)?;
+            let prove_ms = t0.elapsed().as_millis();
+
+            fs::create_dir_all(&out_dir)?;
+            let proof_bytes = postcard::to_allocvec(&bundle)
+                .map_err(|e| PkntError::InvalidFixture(format!("workflow proof encode failed: {e}")))?;
+            let proof_path = out_dir.join("workflow_zk_proof.bin");
+            let card_path = out_dir.join("workflow_zk_receipt.json");
+            fs::write(&proof_path, &proof_bytes)?;
+            fs::write(&card_path, serde_json::to_string_pretty(&receipt)? + "\n")?;
+
+            let tv = Instant::now();
+            verify_workflow_receipt(&bundle, &receipt)?;
+            let verify_ms = tv.elapsed().as_millis();
+
+            println!(
+                "{}",
+                serde_json::json!({
+                    "status": "WORKFLOW_ZK_RECEIPT_PROVED_AND_VERIFIED",
+                    "policy_id": receipt.policy_id,
+                    "policy_sha256": receipt.policy_sha256,
+                    "trace_id": receipt.trace_id,
+                    "active_steps": receipt.active_steps,
+                    "doc_commitment": receipt.doc_commitment,
+                    "dest_commitment": receipt.dest_commitment,
+                    "trace_whir_root": receipt.trace_whir_root,
+                    "proof_bundle_blake3": receipt.proof_bundle_blake3,
+                    "proof_bytes": proof_bytes.len(),
+                    "prove_ms": prove_ms,
+                    "verify_ms": verify_ms,
+                    "document_contents_disclosed": receipt.document_contents_disclosed,
+                    "log_completeness_proven": receipt.log_completeness_proven,
+                    "proof_path": proof_path,
+                    "card_path": card_path
+                })
+            );
+            Ok(())
+        }
+        "verify-workflow-receipt" => {
+            let mut proof_path: Option<PathBuf> = None;
+            let mut card_path: Option<PathBuf> = None;
+            while let Some(arg) = args.next() {
+                match arg.as_str() {
+                    "--proof" => proof_path = Some(PathBuf::from(next_arg(&mut args, &arg))),
+                    "--card" => card_path = Some(PathBuf::from(next_arg(&mut args, &arg))),
+                    other => {
+                        eprintln!("Unknown flag: {other}");
+                        usage();
+                    }
+                }
+            }
+            let proof_bytes = fs::read(proof_path.unwrap_or_else(|| usage()))?;
+            let card_raw = fs::read_to_string(card_path.unwrap_or_else(|| usage()))?;
+            let bundle: WorkflowZkProofBundle =
+                postcard::from_bytes(&proof_bytes).map_err(|e| PkntError::Bw0Divergence {
+                    tap_id: "verify-workflow-receipt.decode".into(),
+                    layer_idx: 0,
+                    recurrence_step: 0,
+                    reason: format!("invalid WorkflowZkProofBundle encoding: {e}"),
+                })?;
+            let receipt: WorkflowZkReceipt = serde_json::from_str(&card_raw)?;
+
+            let tv = Instant::now();
+            verify_workflow_receipt(&bundle, &receipt)?;
+            let verify_ms = tv.elapsed().as_millis();
+
+            println!(
+                "{}",
+                serde_json::json!({
+                    "status": "WORKFLOW_ZK_RECEIPT_VERIFIED",
+                    "policy_id": receipt.policy_id,
+                    "policy_sha256": receipt.policy_sha256,
+                    "trace_id": receipt.trace_id,
+                    "active_steps": receipt.active_steps,
+                    "doc_commitment": receipt.doc_commitment,
+                    "dest_commitment": receipt.dest_commitment,
+                    "trace_whir_root": receipt.trace_whir_root,
+                    "proof_bundle_blake3": receipt.proof_bundle_blake3,
+                    "verify_ms": verify_ms,
+                    "document_contents_disclosed": receipt.document_contents_disclosed,
+                    "log_completeness_proven": receipt.log_completeness_proven
                 })
             );
             Ok(())
