@@ -7,6 +7,7 @@ pub mod logup;
 pub mod prover;
 pub mod sumcheck;
 pub mod tracefixer_zk;
+pub mod workflow_zk;
 
 use p3_field::{BasedVectorSpace, PrimeCharacteristicRing, PrimeField64};
 use pknt_ir::{
@@ -37,6 +38,11 @@ pub use tracefixer_zk::{
     compute_tracefixer_bw0_witness, prove_tracefixer_refusal, verify_tracefixer_refusal,
     TraceFixerBw0Summary, TraceFixerFixtureManifest, TraceFixerRefusalClaimCard,
     TraceFixerRefusalFixture, TraceFixerRefusalProofBundle, UniversalPositivityProof,
+};
+pub use workflow_zk::{
+    prove_workflow_receipt, verify_workflow_receipt, WorkflowZkProofBundle, WorkflowZkReceipt,
+    WorkflowZkStepInput, WorkflowZkWitnessInput, WORKFLOW_LOG_COMPLETENESS_CAVEAT,
+    WORKFLOW_ZK_SCHEMA,
 };
 pub use sumcheck::{
     eq_evals_p3, eq_point_eval, pad_matrix_pow2, prove_dense_matmul, prove_factored_matmul,

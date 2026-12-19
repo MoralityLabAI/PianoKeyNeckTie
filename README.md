@@ -40,12 +40,13 @@ PianoKeyNeckTie/
 │   ├── Cargo.toml                # Rust workspace wired to Plonky3 0.8.0 (`p3-goldilocks`, `p3-whir`, `p3-blake3`, ...)
 │   ├── pknt-ir/                  # Goldilocks lift, Euclidean rescale, LUT loader, BW0 dumper, Claim Card gates
 │   ├── pknt-whir/                # Johnson-bound `p3-whir` PCS, BLAKE3 Merkle MMCS, host-RAM 1B codeword streamer
-│   ├── pknt-circuit/             # Plonky3 Goldilocks M0 witness, `FactoredMatMul` sumcheck, Haböck LogUp, Phase 0/1 ZKM prover & verifier
-│   └── pknt-cli/                 # `witness-dump`, `diff-traces`, `verify-card`, `prove`, `verify-proof`, `active-dark-memory-probe`, `stream-1b-budget`
+│   ├── pknt-circuit/             # Plonky3 Goldilocks M0 witness, `FactoredMatMul` sumcheck, Haböck LogUp, Phase 0/1 ZKM & narrow TraceFixer workflow ZK prover/verifier
+│   └── pknt-cli/                 # `witness-dump`, `diff-traces`, `verify-card`, `prove`, `verify-proof`, `prove-workflow-receipt`, `verify-workflow-receipt`, `active-dark-memory-probe`, `stream-1b-budget`
 └── tests/
     ├── fixtures/m0_swiglu_1l/    # Pre-generated pinned M0 weights, LUT bundle & _rowshuf0 tokens
     ├── test_bw0_m0.py            # M0 conformance test suite (9 tests)
-    └── test_m1_m2_m3_e2e.py      # End-to-end M1 + M2 + M3 integration & trust-boundary suite (5 tests)
+    ├── test_m1_m2_m3_e2e.py      # End-to-end M1 + M2 + M3 integration & trust-boundary suite (5 tests)
+    └── test_workflow_zk_receipt.py # Narrow TraceFixer workflow ZK receipt CLI & non-disclosure suite (2 tests)
 ```
 
 ## Quickstart (M0–M3 End-to-End Verification)
@@ -78,9 +79,22 @@ python -m pknt.bw0.harness bisect \
 # 6. Inspect canonical 1B dense host-RAM RS codeword streaming budget (<= 16 GiB VRAM)
 ./rs/target/release/pknt-cli stream-1b-budget
 
-# 7. Run complete Python M0 + M1 + M2 + M3 test suite
+# 7. Prove & verify a narrow TraceFixer workflow ZK receipt without disclosing document contents
+./rs/target/release/pknt-cli prove-workflow-receipt --input witness.json --out-dir out_wf_zk
+./rs/target/release/pknt-cli verify-workflow-receipt \
+  --proof out_wf_zk/workflow_zk_proof.bin \
+  --card out_wf_zk/workflow_zk_receipt.json
+
+# 8. Run complete Python test suite (M0 + M1–M3 + narrow TraceFixer workflow ZK receipt)
 pytest -v
 ```
+
+## Narrow TraceFixer Workflow ZK Receipt (`rs/pknt-circuit/src/workflow_zk.rs`)
+
+For external workflow enforcement (TraceFixer's `bound_approval_export` BitAgent policy), `pknt-cli` also exposes `prove-workflow-receipt` and `verify-workflow-receipt` over the same Plonky3 `0.8.0` + Johnson-bound `p3-whir` ($\ge 100$-bit, $\rho_0 = 1/4$, $k_{\text{fold}} = 4$, 16-bit PoW, BLAKE3 Merkle) + Haböck LogUp stack:
+
+- **What it proves:** A committed private bounded workflow trace (`N = 16` padded rows) satisfies initial state, exact transition semantics, active approval bound to the exact staged document and destination, `clock < approval_expires_at` (checked via packed Haböck LogUp u16 range proof ruling out Goldilocks wraparound), and `exported == 1` under the pinned `policy_sha256` — **without disclosing document contents or unsalted `doc_sha256`** (`document_contents_disclosed: false`).
+- **What it explicitly does NOT prove:** Every emitted `WorkflowZkReceipt` sets `log_completeness_proven: false` and states that the proof does **not** establish that the host tool runner logged every external event or prevented unlogged side effects.
 
 ## Milestones (All Completed & Verified)
 
