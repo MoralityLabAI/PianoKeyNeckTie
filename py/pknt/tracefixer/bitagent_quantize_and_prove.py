@@ -172,7 +172,12 @@ def build_and_prove_bitagent_suite(
     )
     bridge_pk_q = bridge["bridge_pk_q"]
     bridge_r_q = bridge["bridge_r_q"]
-    bridge_ma_q = bridge["bridge_ma_q"]
+    # Exact integer Euclidean half-up fusion: M_A = rescale_euclid(R @ P_k, 16)
+    # guarantees rem_ma = (R @ P_k) + 2^15 - 2^16 * M_A lies strictly in [0, 65535] (Hole 3)!
+    r_pk_prod = bridge_r_q.astype(np.int64) @ bridge_pk_q.astype(np.int64)
+    bridge_ma_q = ((r_pk_prod + (1 << 15)) >> 16).astype(np.int32)
+    rem_ma = r_pk_prod + (1 << 15) - (bridge_ma_q.astype(np.int64) << 16)
+    assert int(rem_ma.min()) >= 0 and int(rem_ma.max()) <= 65535
     q_proj_all = acc_s_all @ bridge_ma_q.astype(np.int64).T
 
     # Shared R1-Delta Frobenius ratio
@@ -235,7 +240,8 @@ def build_and_prove_bitagent_suite(
         tensor_hashes["h_swiglu.bin"] = blake3_hex(h_sw_bytes)
         tensor_hashes["h_final.bin"] = blake3_hex(h_fin_bytes)
 
-        # Compute exact per-flow I2b-Delta & I2c ratios
+        # Compute exact per-flow v0.2 rescaled (s_norm=16) I2b-Delta & I2c ratios matching in-circuit sumchecks
+        s_norm = 16
         s_sub = acc_s_all[sel_idx]
         d_sub = acc_delta_all[sel_idx]
         q_sub = q_proj_all[sel_idx]
@@ -244,9 +250,15 @@ def build_and_prove_bitagent_suite(
         signs_sub = signs_all[sel_idx]
         splits_sub = splits_all[sel_idx]
 
-        s_nsq = int(np.sum(s_sub.astype(object) ** 2))
-        d_nsq = int(np.sum(d_sub.astype(object) ** 2))
-        q_nsq = int(np.sum((q_sub >> 16).astype(object) ** 2))
+        dz_s_q = (s_sub + (1 << (s_norm - 1))) >> s_norm
+        dz_d_q = (d_sub + (1 << (s_norm - 1))) >> s_norm
+        q_q = (q_sub + (1 << (s_norm + 15))) >> (s_norm + 16)
+        assert int(np.max(np.abs(dz_s_q))) < 32768
+        assert int(np.max(np.abs(dz_d_q))) < 32768
+        assert int(np.max(np.abs(q_q))) < 32768
+        s_nsq = int(np.sum(dz_s_q.astype(object) ** 2))
+        d_nsq = int(np.sum(dz_d_q.astype(object) ** 2))
+        q_nsq = int(np.sum(q_q.astype(object) ** 2))
         i2b_fp = int(math.ceil(math.sqrt(d_nsq / max(s_nsq, 1)) * 10000.0))
         i2c_fp = int(math.ceil(math.sqrt(max(0, s_nsq - q_nsq) / max(s_nsq, 1)) * 10000.0))
 
@@ -271,7 +283,7 @@ def build_and_prove_bitagent_suite(
 
         probe_hash = blake3_hex(f"bitagent-{flow_name}-{corpus_sha}-{len(sel_idx)}".encode())
         manifest = {
-            "schema_version": "pknt-bitagent-flow-fixture-v0.1",
+            "schema_version": "pknt-bitagent-flow-fixture-v0.2",
             "flow_name": flow_name,
             "bitagent_repo": ba_repo,
             "bitagent_pinned_commit": ba_commit,
@@ -377,7 +389,9 @@ def build_and_prove_bitagent_suite(
                 "proof_bundle_blake3": pr["proof_bundle_blake3"],
                 "static_whir_root": pr["static_whir_root"],
                 "dynamic_whir_root": pr["dynamic_whir_root"],
+                "pgd_bank_merkle_root": pr["pgd_bank_merkle_root"],
                 "pgd_row_idx": pr["pgd_row_idx"],
+                "norm_shift_s": pr["norm_shift_s"],
                 "i2b_delta_activation_ratio_fp": i2b_fp,
                 "i2c_nullspace_ratio_fp": i2c_fp,
                 "r3_interventional_swap_rate_fp": f_swap_fp,
@@ -386,8 +400,13 @@ def build_and_prove_bitagent_suite(
         )
 
     # Write suite_manifest.json and verify ALL 13 proofs together with `pknt-cli verify-bitagent-suite`!
+    shared_static_roots = sorted({e["static_whir_root"] for e in proof_entries})
+    shared_pgd_roots = sorted({e["pgd_bank_merkle_root"] for e in proof_entries})
+    assert len(shared_static_roots) == 1, f"Expected 1 shared static_whir_root, got {shared_static_roots}"
+    assert len(shared_pgd_roots) == 1, f"Expected 1 shared pgd_bank_merkle_root, got {shared_pgd_roots}"
+
     suite_manifest = {
-        "schema_version": "pknt-bitagent-zk-suite-v0.1",
+        "schema_version": "pknt-bitagent-zk-suite-v0.2",
         "model_id": r02["model"]["model_id"],
         "architecture": r02["model"]["architecture"],
         "is_looped": False,
@@ -397,6 +416,9 @@ def build_and_prove_bitagent_suite(
         "bitagent_corpus_sha256": corpus_sha,
         "tracefixer_chain_root": tracefixer_chain_root,
         "otc_manifest_hash": otc_hash,
+        "shared_static_whir_root": shared_static_roots[0],
+        "shared_pgd_bank_merkle_root": shared_pgd_roots[0],
+        "norm_shift_s": 16,
         "whir_soundness_regime": "JohnsonBound",
         "whir_security_bits": 100,
         "whir_pow_bits": 20,
@@ -428,19 +450,27 @@ def build_and_prove_bitagent_suite(
     verify_res = json.loads(proc_verify_all.stdout)
     assert verify_res["status"] == "BITAGENT_SUITE_ALL_VERIFIED"
     assert verify_res["num_proofs_verified"] == len(proof_entries)
+    assert verify_res["unique_static_whir_roots"] == 1
+    assert verify_res["unique_pgd_bank_merkle_roots"] == 1
 
     bw0_receipt = {
         "stage": "08_quantgate_bridge_bw0_suite",
+        "schema_version": "pknt-bitagent-zk-suite-v0.2",
         "all_flows_bw0_parity": "EXACT_BITWISE_ZERO_MATCH",
         "num_flows_verified": len(bw0_records),
+        "norm_shift_s": 16,
         "shared_r1_frob_fp": r1_frob_fp,
         "shared_r2_orth_fp": int(bridge["orthogonality_error_fp"]),
         "suite_r3_swap_fp": int(bridge["interventional_swap_rate_fp"]),
         "max_margin_quant_err_logits": round(max_margin_quant_err, 6),
+        "shared_static_whir_root": verify_res["shared_static_whir_root"],
+        "shared_pgd_bank_merkle_root": verify_res["shared_pgd_bank_merkle_root"],
         "per_flow_bw0": bw0_records,
         "suite_verify_summary": {
             "status": verify_res["status"],
             "num_proofs_verified": verify_res["num_proofs_verified"],
+            "unique_static_whir_roots": verify_res["unique_static_whir_roots"],
+            "unique_pgd_bank_merkle_roots": verify_res["unique_pgd_bank_merkle_roots"],
             "total_verify_ms": verify_res["total_verify_ms"],
         },
         "elapsed_seconds": round(time.perf_counter() - t0, 2),

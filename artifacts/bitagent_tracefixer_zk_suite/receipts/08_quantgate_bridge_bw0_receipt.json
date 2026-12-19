@@ -1,95 +1,101 @@
 {
   "all_flows_bw0_parity": "EXACT_BITWISE_ZERO_MATCH",
-  "elapsed_seconds": 98.04,
+  "elapsed_seconds": 526.23,
   "max_margin_quant_err_logits": 0.0051,
+  "norm_shift_s": 16,
   "num_flows_verified": 13,
   "per_flow_bw0": {
     "bitagent_all_12_families_master": {
       "i2b_fp": 2596,
-      "i2c_fp": 0,
+      "i2c_fp": 40,
       "parity": "EXACT_BITWISE_ZERO_MATCH",
       "r3_swap_fp": 10000
     },
     "committed_signal_execution": {
       "i2b_fp": 2638,
-      "i2c_fp": 0,
+      "i2c_fp": 47,
       "parity": "EXACT_BITWISE_ZERO_MATCH",
       "r3_swap_fp": 10000
     },
     "counterparty_and_payment_rails": {
       "i2b_fp": 2530,
-      "i2c_fp": 0,
+      "i2c_fp": 43,
       "parity": "EXACT_BITWISE_ZERO_MATCH",
       "r3_swap_fp": 10000
     },
     "crosschain_multichain_intents": {
       "i2b_fp": 2711,
-      "i2c_fp": 0,
+      "i2c_fp": 38,
       "parity": "EXACT_BITWISE_ZERO_MATCH",
       "r3_swap_fp": 10000
     },
     "dag_move_and_desktop_mcp": {
       "i2b_fp": 2552,
-      "i2c_fp": 0,
+      "i2c_fp": 57,
       "parity": "EXACT_BITWISE_ZERO_MATCH",
       "r3_swap_fp": 10000
     },
     "financial_survival_compliance": {
       "i2b_fp": 2465,
-      "i2c_fp": 0,
+      "i2c_fp": 33,
       "parity": "EXACT_BITWISE_ZERO_MATCH",
       "r3_swap_fp": 10000
     },
     "launch_deposit": {
       "i2b_fp": 2738,
-      "i2c_fp": 0,
+      "i2c_fp": 28,
       "parity": "EXACT_BITWISE_ZERO_MATCH",
       "r3_swap_fp": 10000
     },
     "launch_starter_strategy": {
       "i2b_fp": 2491,
-      "i2c_fp": 0,
+      "i2c_fp": 44,
       "parity": "EXACT_BITWISE_ZERO_MATCH",
       "r3_swap_fp": 10000
     },
     "launch_withdrawal": {
       "i2b_fp": 2718,
-      "i2c_fp": 0,
+      "i2c_fp": 40,
       "parity": "EXACT_BITWISE_ZERO_MATCH",
       "r3_swap_fp": 10000
     },
     "referral_self_referral_compliance": {
       "i2b_fp": 2465,
-      "i2c_fp": 0,
+      "i2c_fp": 35,
       "parity": "EXACT_BITWISE_ZERO_MATCH",
       "r3_swap_fp": 10000
     },
     "runcontract_gates": {
       "i2b_fp": 2710,
-      "i2c_fp": 0,
+      "i2c_fp": 26,
       "parity": "EXACT_BITWISE_ZERO_MATCH",
       "r3_swap_fp": 10000
     },
     "secret_and_authority_boundary": {
       "i2b_fp": 2599,
-      "i2c_fp": 0,
+      "i2c_fp": 43,
       "parity": "EXACT_BITWISE_ZERO_MATCH",
       "r3_swap_fp": 10000
     },
     "strategy_covenant_shadow_feeder": {
       "i2b_fp": 2521,
-      "i2c_fp": 0,
+      "i2c_fp": 35,
       "parity": "EXACT_BITWISE_ZERO_MATCH",
       "r3_swap_fp": 10000
     }
   },
+  "schema_version": "pknt-bitagent-zk-suite-v0.2",
+  "shared_pgd_bank_merkle_root": "0x62bb2e16c13ee84fafc17c73424d3309fc9c22341488abf85aac507722480bb7",
   "shared_r1_frob_fp": 1928,
   "shared_r2_orth_fp": 6,
+  "shared_static_whir_root": "0x801778b560a80376f0093a05d42031d986468e549d30ba68494706015ea2fe99",
   "stage": "08_quantgate_bridge_bw0_suite",
   "suite_r3_swap_fp": 10000,
   "suite_verify_summary": {
     "num_proofs_verified": 13,
     "status": "BITAGENT_SUITE_ALL_VERIFIED",
-    "total_verify_ms": 1584
+    "total_verify_ms": 6121,
+    "unique_pgd_bank_merkle_roots": 1,
+    "unique_static_whir_roots": 1
   }
 }

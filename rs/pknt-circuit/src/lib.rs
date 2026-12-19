@@ -16,14 +16,17 @@ use pknt_ir::{
 use pknt_whir::{ef_from_u64_pair, ef_to_u64_pair, goldilocks_from_i64, TraceChallenger, EF, F};
 
 pub use bitagent_zk::{
-    compute_bitagent_bw0_witness, prove_bitagent_flow, verify_bitagent_flow, BitAgentBw0Summary,
+    build_pgd_merkle_tree, compute_bitagent_bw0_witness, pgd_merkle_proof_for_row,
+    prove_bitagent_flow, verify_bitagent_flow, verify_pgd_merkle_inclusion, BitAgentBw0Summary,
     BitAgentFixtureManifest, BitAgentFlowClaimCard, BitAgentFlowFixture, BitAgentFlowProofBundle,
-    UniversalSignedVerdictProof,
+    BridgeBindAndGramProof, Phase1NormProof, R1DeltaNormProof, UniversalSignedVerdictProof,
+    BITAGENT_NORM_SHIFT_S,
 };
 
 pub use logup::{
-    eval_identity_index_mle, prove_logup_table, prove_logup_u16_range_bound,
-    verify_logup_table_proof, verify_logup_u16_range_bound, LogUpDynColOpening,
+    eval_identity_index_mle, prove_logup_range_bound_shifted, prove_logup_table,
+    prove_logup_u16_range_bound, verify_logup_range_bound_shifted, verify_logup_table_proof,
+    verify_logup_u16_range_bound, LogUpDynColOpening, LogUpShiftedRangeProof,
     LogUpStaticLutOpening, LogUpTableProof, LogUpU16RangeProof,
 };
 pub use prover::{

@@ -508,6 +508,7 @@ fn run() -> Result<(), PkntError> {
                 "{}",
                 serde_json::json!({
                     "status": "BITAGENT_FLOW_ZKM_PROVED_AND_VERIFIED",
+                    "schema_version": card.schema_version,
                     "flow_name": card.flow_name,
                     "hook_layer": card.hook_layer,
                     "n_trajectories_verified": card.n_trajectories_verified,
@@ -518,6 +519,8 @@ fn run() -> Result<(), PkntError> {
                     "max_deny_margin_acc": card.max_deny_margin_acc,
                     "forced_s_delta_zero": card.forced_s_delta_zero,
                     "pgd_row_idx": card.pgd_row_idx,
+                    "pgd_bank_merkle_root": card.pgd_bank_merkle_root,
+                    "norm_shift_s": card.norm_shift_s,
                     "prove_ms": prove_ms,
                     "verify_ms": verify_ms,
                     "proof_bytes": proof_bytes.len(),
@@ -560,11 +563,15 @@ fn run() -> Result<(), PkntError> {
                 "{}",
                 serde_json::json!({
                     "status": "BITAGENT_FLOW_ZKM_VERIFIED",
+                    "schema_version": card.schema_version,
                     "flow_name": card.flow_name,
                     "n_trajectories_verified": card.n_trajectories_verified,
                     "allow_count": card.allow_count,
                     "deny_count": card.deny_count,
                     "universal_signed_verdict_agreement_proven": card.universal_signed_verdict_agreement_proven,
+                    "static_whir_root": card.static_whir_root,
+                    "pgd_bank_merkle_root": card.pgd_bank_merkle_root,
+                    "norm_shift_s": card.norm_shift_s,
                     "verify_ms": verify_ms,
                     "proof_bundle_blake3": card.proof_bundle_blake3
                 })
@@ -588,9 +595,14 @@ fn run() -> Result<(), PkntError> {
             let entries = manifest_json["proofs"]
                 .as_array()
                 .ok_or_else(|| PkntError::InvalidFixture("suite_manifest.json missing `proofs` array".into()))?;
+            if entries.is_empty() {
+                return Err(PkntError::InvalidFixture("suite_manifest.json has zero proofs".into()));
+            }
 
             let t_all = Instant::now();
             let mut results = Vec::new();
+            let mut static_whir_roots = std::collections::BTreeSet::<String>::new();
+            let mut pgd_bank_merkle_roots = std::collections::BTreeSet::<String>::new();
             for entry in entries {
                 let flow_name = entry["flow_name"].as_str().unwrap_or("unknown");
                 let proof_rel = entry["proof_file"]
@@ -611,6 +623,8 @@ fn run() -> Result<(), PkntError> {
                 let card: BitAgentFlowClaimCard = serde_json::from_str(&card_raw)?;
                 let tv = Instant::now();
                 verify_bitagent_flow(&bundle, &card)?;
+                static_whir_roots.insert(card.static_whir_root.clone());
+                pgd_bank_merkle_roots.insert(card.pgd_bank_merkle_root.clone());
                 results.push(serde_json::json!({
                     "flow_name": card.flow_name,
                     "n_trajectories": card.n_trajectories_verified,
@@ -618,14 +632,44 @@ fn run() -> Result<(), PkntError> {
                     "deny_count": card.deny_count,
                     "verify_ms": tv.elapsed().as_millis(),
                     "proof_bytes": proof_bytes.len(),
+                    "static_whir_root": card.static_whir_root,
+                    "pgd_bank_merkle_root": card.pgd_bank_merkle_root,
                     "proof_bundle_blake3": card.proof_bundle_blake3
                 }));
             }
+            if static_whir_roots.len() != 1 {
+                return Err(PkntError::Bw0Divergence {
+                    tap_id: "verify-bitagent-suite.static_whir_root".into(),
+                    layer_idx: 0,
+                    recurrence_step: 0,
+                    reason: format!(
+                        "cross-flow model identity violated: expected 1 unique static_whir_root, got {}",
+                        static_whir_roots.len()
+                    ),
+                });
+            }
+            if pgd_bank_merkle_roots.len() != 1 {
+                return Err(PkntError::Bw0Divergence {
+                    tap_id: "verify-bitagent-suite.pgd_bank_merkle_root".into(),
+                    layer_idx: 0,
+                    recurrence_step: 0,
+                    reason: format!(
+                        "cross-flow PGD bank identity violated: expected 1 unique pgd_bank_merkle_root, got {}",
+                        pgd_bank_merkle_roots.len()
+                    ),
+                });
+            }
+            let shared_static_root = static_whir_roots.iter().next().cloned().unwrap_or_default();
+            let shared_pgd_root = pgd_bank_merkle_roots.iter().next().cloned().unwrap_or_default();
             println!(
                 "{}",
                 serde_json::json!({
                     "status": "BITAGENT_SUITE_ALL_VERIFIED",
                     "num_proofs_verified": results.len(),
+                    "unique_static_whir_roots": static_whir_roots.len(),
+                    "unique_pgd_bank_merkle_roots": pgd_bank_merkle_roots.len(),
+                    "shared_static_whir_root": shared_static_root,
+                    "shared_pgd_bank_merkle_root": shared_pgd_root,
                     "total_verify_ms": t_all.elapsed().as_millis(),
                     "flows": results
                 })

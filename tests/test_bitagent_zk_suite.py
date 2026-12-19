@@ -39,10 +39,12 @@ def _resolve_pknt_cli() -> Path:
     return cli
 
 
-def test_all_13_bitagent_zk_proofs_verify_and_share_single_static_model_root() -> None:
+def test_all_13_bitagent_zk_proofs_verify_and_share_single_static_model_and_pgd_roots() -> None:
     cli = _resolve_pknt_cli()
     sm = json.loads((SUITE_DIR / "suite_manifest.json").read_text(encoding="utf-8"))
+    assert sm["schema_version"] == "pknt-bitagent-zk-suite-v0.2"
     assert sm["num_proofs"] == 13
+    assert sm["norm_shift_s"] == 16
     assert sm["whir_soundness_regime"] == "JohnsonBound"
     assert sm["whir_security_bits"] >= 100
     assert sm["whir_pow_bits"] >= 20
@@ -52,15 +54,24 @@ def test_all_13_bitagent_zk_proofs_verify_and_share_single_static_model_root() -
     flow_names = [p["flow_name"] for p in sm["proofs"]]
     assert flow_names == EXPECTED_12_FAMILIES + ["bitagent_all_12_families_master"]
 
-    # Cross-flow cryptographic model binding: ALL 13 proofs commit to the EXACT SAME Phase 0 static WHIR root!
+    # Cross-flow cryptographic model & PGD bank binding:
+    # ALL 13 proofs commit to 1 identical Phase 0 static WHIR root AND 1 identical PGD bank Merkle root!
     static_roots = {p["static_whir_root"] for p in sm["proofs"]}
+    pgd_roots = {p["pgd_bank_merkle_root"] for p in sm["proofs"]}
     assert len(static_roots) == 1, f"Expected 1 shared static WHIR root across all 13 flows, got {static_roots}"
+    assert len(pgd_roots) == 1, f"Expected 1 shared PGD bank Merkle root across all 13 flows, got {pgd_roots}"
+    assert next(iter(static_roots)) == sm["shared_static_whir_root"]
+    assert next(iter(pgd_roots)) == sm["shared_pgd_bank_merkle_root"]
 
-    # Verify every Claim Card's invariants
+    # Verify every v0.2 Claim Card's invariants
     for entry in sm["proofs"]:
         card = json.loads((SUITE_DIR / entry["card_file"]).read_text(encoding="utf-8"))
+        assert card["schema_version"] == "pknt-bitagent-flow-card-v0.2"
         assert card["universal_signed_verdict_agreement_proven"] is True
         assert card["forced_s_delta_zero"] is True
+        assert card["norm_shift_s"] == 16
+        assert card["static_whir_root"] == sm["shared_static_whir_root"]
+        assert card["pgd_bank_merkle_root"] == sm["shared_pgd_bank_merkle_root"]
         assert card["whir_soundness_regime"] == "JohnsonBound"
         assert card["whir_security_bits"] >= 100
         assert card["clv01_evidence_class"] == "CONFIRMED_CAUSAL"
@@ -68,7 +79,7 @@ def test_all_13_bitagent_zk_proofs_verify_and_share_single_static_model_root() -
         assert card["max_deny_margin_acc"] < 0
         assert card["r2_orthogonality_error_fp"] <= 50
         assert card["r3_interventional_swap_rate_fp"] >= 8000
-        assert card["i2c_nullspace_ratio_fp"] == 0
+        assert card["i2c_nullspace_ratio_fp"] <= 100
 
     # Standalone batch verification of ALL 13 proofs without private weights!
     proc = subprocess.run(
@@ -80,6 +91,10 @@ def test_all_13_bitagent_zk_proofs_verify_and_share_single_static_model_root() -
     res = json.loads(proc.stdout)
     assert res["status"] == "BITAGENT_SUITE_ALL_VERIFIED"
     assert res["num_proofs_verified"] == 13
+    assert res["unique_static_whir_roots"] == 1
+    assert res["unique_pgd_bank_merkle_roots"] == 1
+    assert res["shared_static_whir_root"] == sm["shared_static_whir_root"]
+    assert res["shared_pgd_bank_merkle_root"] == sm["shared_pgd_bank_merkle_root"]
 
 
 def test_live_bitagent_proofs_reject_raw_and_rehashed_card_tampering(tmp_path: Path) -> None:
