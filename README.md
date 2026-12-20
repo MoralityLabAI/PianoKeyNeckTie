@@ -4,6 +4,7 @@ Standardized Zero-Knowledge Mechanistic Interpretability (`ZKM-CC v0.1`) tying d
 
 ## Research previews
 
+- [Run the two-pass Nanbeige 4.3 BitAgent probe](research/bitagent_loop_probe/README.md#run-from-a-git-checkout) with `python run_local.py` for the local GPU or `python run_local.py --fixture` for the CPU wiring test.
 - [A silent first write can reverse a later decision](research/loop_bpd/README.md) reproduces Inkling 2 Mini's proposal with BPD and verifies a public three-visit proof.
 - [BitAgent compression and Qwen feasibility](reports/BITAGENT_TRACEFIXER_ZK_PROOF_SUITE_REPORT.md) separates measured verification times on the published v0.2 suite from generated v0.2.1 fixtures and the pending v0.3 GPU gate.
 

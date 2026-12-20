@@ -50,33 +50,29 @@ No trained-model measurements, SAE or VPD fits, independent sham calibration
 or prospective held-out tests are included. No additional proof was produced.
 The earlier public proof covers the earlier external finite computation.
 
-## Reproduce
+## Run from a Git checkout
 
-Use the supplied handoff or place these dependencies beside PianoKeyNeckTie.
+The [launcher](../../run_local.py) works directly in a clone of
+`research/bitagent-loop-probe`. It verifies the [pinned BPD and TraceFixer
+sources](../../third_party/bitagent_loop_probe/README.md) included here and
+replays the saved Inky receipt offline. No handoff ZIP, sibling repositories
+or hosted API key are required.
 
-- [TraceFixer](https://github.com/MoralityLabAI/TraceFixer/tree/3a148db003177b976a8715ea1a12b06f6be5b6c4) supplies the workflow and receipt code.
-- [BPD](https://github.com/MoralityLabAI/BPD/blob/f0b81303995b429b9d60b3f73bf88cec59145df2/mechinterp/bpd/experiments/collatz_3050/interventions.py) supplies `PrefixPatch` and the post-cast dose search.
-- [BPD's 4.3 module](https://github.com/MoralityLabAI/BPD/blob/58c18cb09fca30e6f79a884b4cc56a793184c5bf/research/bpd_foundations/nan_theta02/nanbeige_deep_mod.py) belongs at `../native/nanbeige_deep_mod.py`. Its source digest is checked before loading.
-- [BitAgent](https://github.com/patrickdugan/BitAgent/tree/91ebc93b37732a14447571c9fa1f2cd178539639) defines the underlying simulated workflow. No live operation is possible from this probe.
-
-Run from the repository root using Linux or WSL, Python 3.12, PyTorch
-2.9.1, Transformers 4.57.3, safetensors, tokenizers and pytest. Install
-a CUDA build of PyTorch for the real GPU run. The commands below never
-send a chat request. Recollecting requires explicitly using `--collect`
-with `quorum.py` and a fresh output file.
+Use Python 3.12 with a CUDA build of PyTorch that supports BF16 on your
+GPU. The CPU fixture ran with PyTorch 2.9.1. With PyTorch installed,
+run these commands from the repository root.
 
 ```sh
-export PYTHONPATH="../TraceFixer/src:../BPD"
-d=research/bitagent_loop_probe
-w=../native/nanbeige_deep_mod.py
-python "$d/quorum.py"
-python -m pytest -q tests/test_bitagent_loop_probe.py
-trial=$(mktemp -d)
-python "$d/probe.py" --fixture --wrapper "$w" --out "$trial/cpu.json"
+python -m pip install "transformers==4.57.3" safetensors tokenizers
+python run_local.py --fixture
 ```
 
-For the checkpoint run, set `NANBEIGE_LOCAL` to the base
-[Nanbeige4.3-3B snapshot](https://huggingface.co/Nanbeige/Nanbeige4.3-3B/tree/2840e39d4ab71e0b7fc34c9ee2b3acfcae134a12).
+The optional fixture writes `cpu.json`. For the trained run, the launcher
+looks for the pinned [Nanbeige4.3-3B base snapshot](https://huggingface.co/Nanbeige/Nanbeige4.3-3B/tree/2840e39d4ab71e0b7fc34c9ee2b3acfcae134a12)
+in the local Hugging Face cache. Set `NANBEIGE_LOCAL` or pass
+`--snapshot /path/to/snapshot` to select another directory. It checks
+the [12 pinned files](nanbeige43.json) before loading any weights.
+
 Check the local GPU scheduler and available memory. The two BF16 shards
 total 8.34 GB. Allow additional VRAM for activations, and enough host memory
 for a sequential FP32 reference run with roughly 16.7 GB of parameters.
@@ -87,12 +83,13 @@ at a validated continuation boundary. Equivalence to a provider's native
 serving path remains untested.
 
 ```sh
-python "$d/probe.py" --snapshot "$NANBEIGE_LOCAL" --wrapper "$w" --out "$trial/gpu.json"
+python run_local.py
 ```
 
-Success writes `CHECKPOINT_DEVELOPMENT_ONLY`. A failed pin, tokenizer,
-order, dose or parity check raises an error. Preserve the error and inputs
-for diagnosis. The receipt is a local, content-addressed record. It cannot
+Success writes `gpu.json` with status `CHECKPOINT_DEVELOPMENT_ONLY`. Both modes
+refuse to overwrite receipts. Use `--out` to specify a fresh filename.
+A failed pin, tokenizer, order, dose or parity check raises an error.
+Preserve the error and inputs for diagnosis. The receipt is a local, content-addressed record. It cannot
 supply evidence of an Inkling hidden-state edit. Confirmation would require
 a separately designed experiment with independent development roots and
 [EvalMath](https://github.com/MoralityLabAI/EvalMath/tree/641088594873f15eb01d3880449c56867b6d788a/skills/evalmath-mechinterp-power)

@@ -8,3 +8,5 @@ dist/
 build/
 rs/target/
 *.profraw
+/cpu.json
+/gpu.json

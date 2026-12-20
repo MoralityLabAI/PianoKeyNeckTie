@@ -51,11 +51,11 @@ def test_saved_trace_and_dose_gates():
 
 @pytest.fixture
 def study(monkeypatch):
-    monkeypatch.syspath_prepend(str(ROOT.parent / "BPD"))
-    monkeypatch.syspath_prepend(str(ROOT.parent / "TraceFixer/src"))
+    deps = ROOT / "third_party/bitagent_loop_probe"
+    monkeypatch.syspath_prepend(str(deps / "BPD"))
+    monkeypatch.syspath_prepend(str(deps / "TraceFixer/src"))
     monkeypatch.syspath_prepend(str(D))
-    pytest.importorskip("tracefixer.workflows.bitagent")
-    pytest.importorskip("mechinterp.bpd.experiments.collatz_3050.interventions")
+    pytest.importorskip("torch")
     import probe
 
     return probe
@@ -112,3 +112,38 @@ def test_delivered_control_dose_and_protection(study):
         assert patch(edited, 1) is edited and patch.calls == 1
         with pytest.raises(RuntimeError, match="more than once"):
             patch(x, 0)
+
+
+def test_local_launcher_snapshot_selection(monkeypatch, tmp_path):
+    monkeypatch.syspath_prepend(str(ROOT))
+    import run_local
+
+    run_local.verify_files()
+    pins = json.loads((D / "nanbeige43.json").read_bytes())
+    hub = tmp_path / "hub"
+    cached = hub / "models--Nanbeige--Nanbeige4.3-3B" / "snapshots" / pins["revision"]
+    override = tmp_path / "override"
+    explicit = tmp_path / "explicit"
+    for path in (cached, override, explicit):
+        path.mkdir(parents=True)
+        (path / "config.json").write_text("{}")
+    monkeypatch.delenv("NANBEIGE_LOCAL", raising=False)
+    monkeypatch.setenv("HF_HUB_CACHE", str(hub))
+    assert run_local.locate(None) == cached
+    monkeypatch.setenv("NANBEIGE_LOCAL", str(override))
+    assert run_local.locate(None) == override
+    assert run_local.locate(explicit) == explicit
+    with pytest.raises(SystemExit, match="Checkpoint unavailable"):
+        run_local.locate(tmp_path / "missing")
+
+
+def test_local_launcher_preserves_output(monkeypatch, tmp_path):
+    monkeypatch.syspath_prepend(str(ROOT))
+    import run_local
+
+    path = tmp_path / "saved.json"
+    path.write_bytes(b"keep me")
+    monkeypatch.setattr("sys.argv", ["run_local.py", "--fixture", "--out", str(path)])
+    with pytest.raises(SystemExit, match="already exists"):
+        run_local.main()
+    assert path.read_bytes() == b"keep me"
