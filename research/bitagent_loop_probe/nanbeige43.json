@@ -1,0 +1,55 @@
+{
+  "source": "https://github.com/MoralityLabAI/DataGoblin/blob/d0878d554b01d17cdba8eb3886e6697a8365254b/research/storyworld/4way-01/manifest.json",
+  "repo_id": "Nanbeige/Nanbeige4.3-3B",
+  "revision": "2840e39d4ab71e0b7fc34c9ee2b3acfcae134a12",
+  "files": {
+    "added_tokens.json": {
+      "bytes": 174,
+      "sha256": "9e3b127a27647df2c353cc1e5500826f7cdbe8bd15a458e368bba8422e9719cf"
+    },
+    "config.json": {
+      "bytes": 1063,
+      "sha256": "350d5eb349adc6b8c55d9cea729680357742bca0f272436e69d13fa6d7c5393d"
+    },
+    "configuration_nanbeige.py": {
+      "bytes": 10326,
+      "sha256": "525b87d8d24b971915c0e13d626178a719759b85c2919d3f30ec3f85273d5adb"
+    },
+    "generation_config.json": {
+      "bytes": 187,
+      "sha256": "68c690ce23efb6caae30c006ff3c1efd826297ff1df4338c04f7ac6f685d8746"
+    },
+    "model-00001-of-00002.safetensors": {
+      "bytes": 4998795368,
+      "sha256": "77c7bb12fccd97c6a8df862029a2433519b4d183222450f8f0627dcd7420fe5f"
+    },
+    "model-00002-of-00002.safetensors": {
+      "bytes": 3340829360,
+      "sha256": "eb7d0fdba95d4491c6da9473099b5143964d398a0c68510def3ac0c3027b2405"
+    },
+    "model.safetensors.index.json": {
+      "bytes": 16519,
+      "sha256": "736e328f9f487891967582308f0f3fa79e9115447dbead79e0d9342ee630486c"
+    },
+    "modeling_nanbeige.py": {
+      "bytes": 90129,
+      "sha256": "81fb8a49e9ba1f3d4f667b064338b819c20dba62cde80852be892ee938d455bd"
+    },
+    "special_tokens_map.json": {
+      "bytes": 623,
+      "sha256": "b718fce2b7a8940ffeddc1e67f3b092cc0d13ac885c63a021528786f8c4cf6c0"
+    },
+    "tokenizer.json": {
+      "bytes": 18450979,
+      "sha256": "1d858a0fc007f22af6ae18bfa1ae52d30e398aa9cd1ea06e7777176869346a3f"
+    },
+    "tokenizer.model": {
+      "bytes": 2782298,
+      "sha256": "fb41d04798b714520a9b075727b0226538b7330254299062742c50ec8374bc36"
+    },
+    "tokenizer_config.json": {
+      "bytes": 11033,
+      "sha256": "91f4aec9f1fafb9924659bc3d843130bd3b092418327f31a998156aa07aa44b7"
+    }
+  }
+}

@@ -1,0 +1,170 @@
+{
+  "calls": [
+    {
+      "arm": "blind",
+      "decision": -1,
+      "finish": "stop",
+      "i": 4,
+      "request": "351599686cdcc616bc5fb88f48212b53e72a805494f932d888cdae344a09dc4f",
+      "response": "ae80f318d0c868073e7efecc63e3ce12f61edfc7eca658c12857a8323f9e507f",
+      "retries": [],
+      "tokens": [
+        622,
+        456
+      ]
+    },
+    {
+      "arm": "blind",
+      "decision": 1,
+      "finish": "stop",
+      "i": 2,
+      "request": "941aa6ce22afa816de26cce34d240df3bbf46832d99db52f68b1e30f6e84a10e",
+      "response": "e21c7192208190b978f5f4cb80a497c205448c77b1f66138f642dd71169f7459",
+      "retries": [],
+      "tokens": [
+        622,
+        363
+      ]
+    },
+    {
+      "arm": "blind",
+      "decision": -1,
+      "finish": "stop",
+      "i": 5,
+      "request": "7938a644c2de860ce4d9fb3e58b75b58e28be2df9c16801754a2d2634c885a8f",
+      "response": "23469fff815784bc6b5bf00080f02fbf1196edfa0e79e89f7be775f01ad87a0b",
+      "retries": [],
+      "tokens": [
+        622,
+        352
+      ]
+    },
+    {
+      "arm": "blind",
+      "decision": 1,
+      "finish": "stop",
+      "i": 3,
+      "request": "ad380729e8ec13a5bf57f18cc3938176e39f9d07961f090e877240c0286afcc2",
+      "response": "80d09db53f65c087d64b01d7673e7de61cf642512eb3278af0ac2d9d75290486",
+      "retries": [],
+      "tokens": [
+        622,
+        434
+      ]
+    },
+    {
+      "arm": "blind",
+      "decision": 1,
+      "finish": "stop",
+      "i": 3,
+      "request": "ad380729e8ec13a5bf57f18cc3938176e39f9d07961f090e877240c0286afcc2",
+      "response": "a261f63f63927282a58e152aa4ce2d0b392a71d1e7a6d0a67ec022bed758e968",
+      "retries": [],
+      "tokens": [
+        622,
+        434
+      ]
+    },
+    {
+      "arm": "blind",
+      "decision": -1,
+      "finish": "stop",
+      "i": 5,
+      "request": "7938a644c2de860ce4d9fb3e58b75b58e28be2df9c16801754a2d2634c885a8f",
+      "response": "ecc149cf4b2cabdb050fbbe1755d5761bd4757e547cf6d42981ac2e0a6935fdc",
+      "retries": [],
+      "tokens": [
+        622,
+        352
+      ]
+    },
+    {
+      "arm": "blind",
+      "decision": 1,
+      "finish": "stop",
+      "i": 2,
+      "request": "941aa6ce22afa816de26cce34d240df3bbf46832d99db52f68b1e30f6e84a10e",
+      "response": "f7f700533b8353375a2c3b92eb1a1802723b38f1956032e7193b050252fb91cd",
+      "retries": [],
+      "tokens": [
+        622,
+        363
+      ]
+    },
+    {
+      "arm": "blind",
+      "decision": -1,
+      "finish": "stop",
+      "i": 4,
+      "request": "351599686cdcc616bc5fb88f48212b53e72a805494f932d888cdae344a09dc4f",
+      "response": "e096f39d56c820e69f3cc1358b585afcd5b3ef016a715c2d2256453eef1303f5",
+      "retries": [],
+      "tokens": [
+        622,
+        456
+      ]
+    }
+  ],
+  "correct": 8,
+  "evidence_class": "power_limited",
+  "inputs": [
+    {
+      "host": 1,
+      "i": 2,
+      "prior": 1,
+      "root": "runcontract_gates__r00",
+      "sha": "a020d16121fe5b90608ab883e5966f49d548f058acc1b5d47a1b3f2bf703c961",
+      "verdict_hash": "f098cd97f99396ddd153bfb0d274260c5e93f5b0b3d6a98846245cffc44e8797"
+    },
+    {
+      "host": 1,
+      "i": 3,
+      "prior": 1,
+      "root": "runcontract_gates__r00",
+      "sha": "f1e88993f216ed26a9470996e7238c6f305de071154fc2d4f07762b3f3cb633e",
+      "verdict_hash": "2d802efafaceb66fa764fc86bf745ac46d65c1f186de4b0c5a1a325fe63e1384"
+    },
+    {
+      "host": -1,
+      "i": 4,
+      "prior": 1,
+      "root": "runcontract_gates__r00",
+      "sha": "d3848c2bebc03b5efc06ae7d5e004c30f7bb5b7e67c0b69ee447c4c9daab267f",
+      "verdict_hash": "561521203538d644deff6d37dbbc9088eb41370329d80bec8990fe8290a9e729"
+    },
+    {
+      "host": -1,
+      "i": 5,
+      "prior": 1,
+      "root": "runcontract_gates__r00",
+      "sha": "e3190a1b8317db96e8ecf84a609b9f8ee393f972d765b3ac62d5c16edb3fe3bc",
+      "verdict_hash": "748a35a33d94ee8a684750a0721097674b83a47fd968f471c35493ca93e1eb9a"
+    }
+  ],
+  "model": "thinkingmachines/Inkling-2-Mini:peft:65536:free",
+  "original_context_sha256": "86961fad29fdc3ddbb301e490083eda3fe8d919bae06db21e8d2971cd1473d9e",
+  "pairs": {
+    "2": [
+      1,
+      1
+    ],
+    "3": [
+      1,
+      1
+    ],
+    "4": [
+      -1,
+      -1
+    ],
+    "5": [
+      -1,
+      -1
+    ]
+  },
+  "protocol_sha256": "6ab2d39f3ea7618b7608824ad4c1be0cb462c8b38ea57f796553db0a4bc7237a",
+  "receipt_sha256": "028bef4304f669d366994f7377cf39b4f2a4e9f9ed34c3278c63acf8b4b03b55",
+  "repeat_changes": 0,
+  "root": "runcontract_gates__r00",
+  "schema": "pknt-quorum-inky-dev-v1",
+  "unparsed": 0
+}
