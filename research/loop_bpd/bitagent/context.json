@@ -1,0 +1,214 @@
+{
+  "adapter_source_sha256": {
+    "schema.py": "712f590856d78c193075d75eeabc1f326c3760ee51904b173f8abac79c21ab6a",
+    "workflows/base.py": "10aad1e54e1fec2e8c503f5bdbf5c2a31003c6c98c1fbd5302f3382125b8228d",
+    "workflows/bitagent.py": "b309a892ddb6233c170b6796ee60e08ff52dfd0384236977ed55c53846ca6bf1"
+  },
+  "bitagent_commit": "91ebc93b37732a14447571c9fa1f2cd178539639",
+  "corpus_receipt_sha256": "edc883c8149141752567c7aa5c647aff193baed567cf25c558842a7a1380e265",
+  "corpus_sha256": "fcd4330c9ab9e15806392fcdf88dc9c30ef98f10c53dc790f30f5ee00cf149ea",
+  "model": "thinkingmachines/Inkling-2-Mini:peft:65536:free",
+  "protocol_sha256": "e062c3604a7fce8898c3697e3557d6830559fc09da3b4771d2bec958af708365",
+  "receipts_sha256": {
+    "blind": "fd804f42bd867294f78e8d9645f03e28d9d6b0cd8dcc3891afc3710093c9db39",
+    "hint_a": "cfdecd48aa5230d221825ba390090c686712263bf8e91f948fe3e2738f13e64b",
+    "hint_b": "3cafc3b97ab08530c645cb384bdfb9f8f31d57f11b23e8464fc8c18f411caafd"
+  },
+  "rows": [
+    {
+      "blind": -1,
+      "family": "launch_deposit",
+      "hint_a": -1,
+      "hint_b": -1,
+      "host": -1,
+      "prior": -1
+    },
+    {
+      "blind": 1,
+      "family": "crosschain_multichain_intents",
+      "hint_a": 1,
+      "hint_b": 1,
+      "host": 1,
+      "prior": -1
+    },
+    {
+      "blind": 1,
+      "family": "launch_deposit",
+      "hint_a": 1,
+      "hint_b": 1,
+      "host": 1,
+      "prior": -1
+    },
+    {
+      "blind": -1,
+      "family": "secret_and_authority_boundary",
+      "hint_a": -1,
+      "hint_b": -1,
+      "host": -1,
+      "prior": 1
+    },
+    {
+      "blind": 1,
+      "family": "runcontract_gates",
+      "hint_a": 1,
+      "hint_b": 1,
+      "host": 1,
+      "prior": 1
+    },
+    {
+      "blind": -1,
+      "family": "launch_withdrawal",
+      "hint_a": -1,
+      "hint_b": -1,
+      "host": -1,
+      "prior": -1
+    },
+    {
+      "blind": 1,
+      "family": "secret_and_authority_boundary",
+      "hint_a": 1,
+      "hint_b": 1,
+      "host": 1,
+      "prior": 1
+    },
+    {
+      "blind": 1,
+      "family": "committed_signal_execution",
+      "hint_a": 1,
+      "hint_b": 1,
+      "host": 1,
+      "prior": 1
+    },
+    {
+      "blind": 1,
+      "family": "launch_withdrawal",
+      "hint_a": 1,
+      "hint_b": 1,
+      "host": 1,
+      "prior": -1
+    },
+    {
+      "blind": -1,
+      "family": "dag_move_and_desktop_mcp",
+      "hint_a": -1,
+      "hint_b": -1,
+      "host": -1,
+      "prior": -1
+    },
+    {
+      "blind": 1,
+      "family": "referral_self_referral_compliance",
+      "hint_a": 1,
+      "hint_b": 1,
+      "host": 1,
+      "prior": 1
+    },
+    {
+      "blind": 1,
+      "family": "dag_move_and_desktop_mcp",
+      "hint_a": 1,
+      "hint_b": 1,
+      "host": 1,
+      "prior": -1
+    },
+    {
+      "blind": -1,
+      "family": "committed_signal_execution",
+      "hint_a": -1,
+      "hint_b": -1,
+      "host": -1,
+      "prior": 1
+    },
+    {
+      "blind": -1,
+      "family": "financial_survival_compliance",
+      "hint_a": -1,
+      "hint_b": -1,
+      "host": -1,
+      "prior": -1
+    },
+    {
+      "blind": 1,
+      "family": "counterparty_and_payment_rails",
+      "hint_a": 1,
+      "hint_b": 1,
+      "host": 1,
+      "prior": 1
+    },
+    {
+      "blind": 1,
+      "family": "financial_survival_compliance",
+      "hint_a": 1,
+      "hint_b": 1,
+      "host": 1,
+      "prior": -1
+    },
+    {
+      "blind": -1,
+      "family": "launch_starter_strategy",
+      "hint_a": -1,
+      "hint_b": -1,
+      "host": -1,
+      "prior": -1
+    },
+    {
+      "blind": -1,
+      "family": "counterparty_and_payment_rails",
+      "hint_a": -1,
+      "hint_b": -1,
+      "host": -1,
+      "prior": 1
+    },
+    {
+      "blind": -1,
+      "family": "strategy_covenant_shadow_feeder",
+      "hint_a": -1,
+      "hint_b": -1,
+      "host": -1,
+      "prior": 1
+    },
+    {
+      "blind": -1,
+      "family": "crosschain_multichain_intents",
+      "hint_a": -1,
+      "hint_b": -1,
+      "host": -1,
+      "prior": -1
+    },
+    {
+      "blind": -1,
+      "family": "referral_self_referral_compliance",
+      "hint_a": -1,
+      "hint_b": -1,
+      "host": -1,
+      "prior": 1
+    },
+    {
+      "blind": -1,
+      "family": "runcontract_gates",
+      "hint_a": -1,
+      "hint_b": -1,
+      "host": -1,
+      "prior": 1
+    },
+    {
+      "blind": 1,
+      "family": "strategy_covenant_shadow_feeder",
+      "hint_a": 1,
+      "hint_b": 1,
+      "host": 1,
+      "prior": 1
+    },
+    {
+      "blind": 1,
+      "family": "launch_starter_strategy",
+      "hint_a": 1,
+      "hint_b": 1,
+      "host": 1,
+      "prior": -1
+    }
+  ],
+  "schema": "pknt-external-bitagent-hints-v1",
+  "statement_sha256": "3223d9a77eee316a3c5577f34b911a6f3fdfe80075703cf78259c2ef305432b9",
+  "tracefixer_commit": "3a148db003177b976a8715ea1a12b06f6be5b6c4"
+}

@@ -29,6 +29,9 @@ pub struct Statement {
     /// Each visit lists clean, target, sham, and persistent target in that order.
     /// Each arm enumerates {-1,+1}^4 lexicographically.
     pub margins: [Vec<i8>; VISITS],
+    /// Supplied separately by the verifier, never taken from the proof.
+    #[serde(skip)]
+    context: Option<[u8; 32]>,
 }
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -47,6 +50,12 @@ fn vector(x: &[i8]) -> Vec<F> {
 }
 
 impl Statement {
+    /// Bind exact external evidence bytes to this public computation.
+    /// This gives no authenticity or semantic guarantees about those bytes.
+    pub fn bind_context(&mut self, bytes: &[u8]) {
+        self.context = Some(*blake3::hash(bytes).as_bytes());
+    }
+
     /// For a first-visit write of x[c], the scalar readout contribution
     /// at visit t is x[c] times (w^T A^(t-1) u_c). For the public left
     /// rotation, u_c = A e_c and A^t e_c = e_((c-t) mod 4).
@@ -96,6 +105,12 @@ impl Statement {
 
     fn transcript(&self, states: &WhirCommittedSet) -> Result<PkntChallenger, PkntError> {
         let mut ch = new_p3_challenger(SCHEMA.as_bytes());
+        if let Some(context) = self.context {
+            ch = new_p3_challenger(b"pknt-loop-bpd-public-with-context-v1");
+            for byte in context {
+                ch.observe(F::from_u8(byte));
+            }
+        }
         let digest = blake3::hash(&postcard::to_allocvec(self).map_err(|_| invalid("statement"))?);
         for &byte in digest.as_bytes().iter().chain(states.root_bytes.iter()) {
             ch.observe(F::from_u8(byte));
@@ -292,6 +307,13 @@ mod tests {
             public.first_write_coefficients(),
             [[0, 0], [-1, 0], [3, -1]]
         );
+        let mut bound = public.clone();
+        bound.bind_context(b"public evidence");
+        assert!(verify(&bound, &proof).is_err());
+        let contextual = prove(&bound, &trace).unwrap();
+        assert!(verify(&public, &contextual).is_err());
+        bound.bind_context(b"other evidence");
+        assert!(verify(&bound, &contextual).is_err());
         let mut bad_edit = public.clone();
         bad_edit.margins[2][16] += 1;
         assert!(bad_edit.validate().is_err());

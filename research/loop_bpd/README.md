@@ -11,6 +11,10 @@ Mini call selected the example. No Inkling weights, hidden states, or
 activation edits were available through that call. The evidence does
 not establish a mechanism in a pretrained model.
 
+The [live BitAgent follow-up](bitagent/README.md) uses the same layer to
+compare Inkling's decisions under opposing hints. It includes a separate
+proof bound to the three API receipts.
+
 ## What the model proposed
 
 The [request](propose.py) supplied the loop, the all-ones input, and the

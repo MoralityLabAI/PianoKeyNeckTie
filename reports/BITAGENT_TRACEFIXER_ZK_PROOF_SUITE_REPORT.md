@@ -67,6 +67,14 @@ all 3,072 finite settings but underestimated every positive flip count.
 There is no claim of witness hiding, pretrained-model causality or statistical
 transfer. The published Qwen checkpoint is non-looped.
 
+The [hosted BitAgent follow-up](../research/loop_bpd/bitagent/README.md)
+regenerated all 864 cases with the published corpus hash using the TraceFixer
+adapter. Inkling answered 24 simplified development checks with 24/24 agreement
+in each of three calls. Reversing untrusted hints changed zero decisions.
+The 19,967-byte proof binds the resulting public evidence manifest to the
+external loop. The corpus can be reconstructed independently of the missing
+private model tensors.
+
 The [v0.3 feasibility runner](../py/pknt/tracefixer/qwen3_stage0.py)
 separates the int16 repair from the unclipped int8 base. A Python reference
 implements the decision-token suffix through the final RMSNorm for both

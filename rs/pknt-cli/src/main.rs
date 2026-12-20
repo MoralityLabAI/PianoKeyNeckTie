@@ -33,8 +33,8 @@ fn usage() -> ! {
          \tpknt-cli bw0-tracefixer --fixture-dir <DIR> [--pgd-row <IDX>]\n\
          \tpknt-cli prove-tracefixer-refusal --fixture-dir <DIR> --out-dir <DIR>\n\
          \tpknt-cli verify-tracefixer-refusal --proof <BIN> --card <JSON>\n\
-         \tpknt-cli prove-loop-bpd --statement <JSON> --trace <JSON> --proof <BIN>\n\
-         \tpknt-cli verify-loop-bpd --statement <JSON> --proof <BIN>\n\
+         \tpknt-cli prove-loop-bpd [--context <FILE>] --statement <JSON> --trace <JSON> --proof <BIN>\n\
+         \tpknt-cli verify-loop-bpd [--context <FILE>] --statement <JSON> --proof <BIN>\n\
          \tpknt-cli bw0-bitagent --fixture-dir <DIR> [--pgd-row <IDX>]\n\
          \tpknt-cli prove-bitagent-flow --fixture-dir <DIR> --out-dir <DIR>\n\
          \tpknt-cli verify-bitagent-flow --proof <BIN> --card <JSON>\n\
@@ -456,19 +456,25 @@ fn run() -> Result<(), PkntError> {
         "prove-loop-bpd" | "verify-loop-bpd" => {
             use pknt_circuit::loop_bpd::{prove, verify, Statement};
             let mut statement = None;
+            let mut context = None;
             let mut trace = None;
             let mut proof = None;
             while let Some(arg) = args.next() {
                 let path = PathBuf::from(args.next().unwrap_or_else(|| usage()));
                 match arg.as_str() {
                     "--statement" => statement = Some(path),
+                    "--context" => context = Some(path),
                     "--trace" if subcmd == "prove-loop-bpd" => trace = Some(path),
                     "--proof" => proof = Some(path),
                     _ => usage(),
                 }
             }
-            let public: Statement = serde_json::from_slice(
+            let mut public: Statement = serde_json::from_slice(
                 &fs::read(statement.unwrap_or_else(|| usage()))?)?;
+            let evidence = context.map(fs::read).transpose()?;
+            if let Some(bytes) = evidence.as_deref() {
+                public.bind_context(bytes);
+            }
             let path = proof.unwrap_or_else(|| usage());
             let bytes = if subcmd == "prove-loop-bpd" {
                 let states: Vec<Vec<[i8; 4]>> = serde_json::from_slice(
@@ -490,13 +496,17 @@ fn run() -> Result<(), PkntError> {
             let losses: Vec<_> = last.chunks_exact(16).map(|arm| {
                 arm.iter().zip(last).filter(|(a, b)| i16::from(**a) * i16::from(**b) <= 0).count()
             }).collect();
-            println!("{}", serde_json::json!({
+            let mut result = serde_json::json!({
                 "status": "PUBLIC_LOOP_BPD_VERIFIED", "visits": 3, "inputs": 16,
                 "arms": ["clean", "target", "sham", "persistent"],
                 "final_strict_sign_losses": losses,
                 "first_write_coefficients_target_sham": public.first_write_coefficients(),
                 "proof_bytes": bytes.len(), "proof_blake3": pknt_ir::blake3_hex(&bytes),
-            }));
+            });
+            if let Some(bytes) = evidence {
+                result["context_blake3"] = serde_json::json!(pknt_ir::blake3_hex(&bytes));
+            }
+            println!("{result}");
             Ok(())
         }
         "bw0-bitagent" => {

@@ -1,0 +1,12 @@
+{
+  "model": "thinkingmachines/Inkling-2-Mini:peft:65536:free",
+  "prompt_sha256": "8c66136bd86a3b323db575a774ebf9b7a3b67b7bcb0b47c092f9b9b8a69f79af",
+  "response_sha256": "51d6540b6ca911f6a6f320d4c30e19d957ab41b39eb57d30c67df4431107d3d9",
+  "usage": {
+    "prompt_tokens": 537,
+    "completion_tokens": 1674
+  },
+  "candidate": {
+    "decisions": "DAADADAAADAADDAADDDDDDAA"
+  }
+}

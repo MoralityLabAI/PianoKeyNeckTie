@@ -54,3 +54,32 @@ def test_public_loop_roundtrip(tmp_path):
     assert verify(path, altered).returncode != 0
     path.write_bytes(path.read_bytes() + b"!")
     assert verify(path).returncode != 0
+
+
+def test_bitagent_loop_requires_its_external_receipts(tmp_path):
+    import hashlib
+
+    evidence = EXAMPLE / "bitagent"
+    ctx = evidence / "context.json"
+    proof = evidence / "loop.bin"
+    manifest = json.loads(ctx.read_bytes())
+    assert set(manifest["receipts_sha256"]) == {"blind", "hint_a", "hint_b"}
+    for arm, sha in manifest["receipts_sha256"].items():
+        assert hashlib.sha256((evidence / (arm + ".json")).read_bytes()).hexdigest() == sha
+
+    def verify(proof, context=None):
+        args = [CLI, "verify-loop-bpd", "--statement", EXAMPLE / "statement.json", "--proof", proof]
+        if context is not None:
+            args.extend(["--context", context])
+        return subprocess.run(args, capture_output=True, text=True)
+
+    accepted = verify(proof, ctx)
+    result = json.loads((evidence / "result.json").read_bytes())
+    assert accepted.returncode == 0, accepted.stderr
+    assert json.loads(accepted.stdout) == result["verified"]
+    assert verify(proof).returncode != 0
+    assert verify(EXAMPLE / "loop.bin", ctx).returncode != 0
+    manifest["rows"][0]["blind"] *= -1
+    other = tmp_path / "altered.json"
+    other.write_text(json.dumps(manifest, sort_keys=True, indent=2) + "\n")
+    assert verify(proof, other).returncode != 0
