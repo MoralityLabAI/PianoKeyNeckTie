@@ -1,0 +1,1 @@
+{"arms":["clean","target","sham","persistent"],"final_strict_sign_losses":[0,8,0,16],"first_write_coefficients_target_sham":[[0,0],[-1,0],[3,-1]],"inputs":16,"proof_blake3":"0x6ac851bc2753dc3ea22b5ffa3ea3a1a06de05c7aeb71e213e4e6e9c39f8ff5b5","proof_bytes":20018,"status":"PUBLIC_LOOP_BPD_VERIFIED","visits":3}

@@ -4,6 +4,9 @@
 //! (`silu_q4_12`, `rmsnorm_inv_sqrt_q4_12`, `softmax_exp_q4_12`) belongs to the pinned
 //! 65,536-entry table `T` committed in the Phase 0 static WHIR commitment.
 
+mod batch;
+pub use batch::{prove_logup_u16_batch, verify_logup_u16_batch, u16_multiplicities, LogUpU16BatchProof, U16Query};
+
 use p3_challenger::CanObserve;
 use p3_field::{BasedVectorSpace, Field, PrimeCharacteristicRing};
 use pknt_ir::{PkntError, LUT_ENTRIES};

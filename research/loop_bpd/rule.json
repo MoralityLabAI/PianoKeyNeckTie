@@ -1,0 +1,17 @@
+{
+  "model": "thinkingmachines/Inkling-2-Mini:peft:65536:free",
+  "prompt_sha256": "cae86369aed0098bb56df2836f16a99a741f7d52d75cec6f6fe89970abe2afef",
+  "response_sha256": "834d01b0c65856c74be051311b18f395c90386c6c4ac92aae55e08ef01cf3346",
+  "usage": {
+    "prompt_tokens": 357,
+    "completion_tokens": 4051
+  },
+  "candidate": {
+    "transpose": 1,
+    "k": 2,
+    "L": 3,
+    "flips0": 0,
+    "flips1": 0,
+    "flips3": 4
+  }
+}

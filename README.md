@@ -2,6 +2,11 @@
 
 Standardized Zero-Knowledge Mechanistic Interpretability (`ZKM-CC v0.1`) tying deterministic fixed-point GPU execution, Goodfire parameter decomposition (VPD), Tinker KL0 low-rank adaptation, and Platonic coordinate bridges into a single Plonky3 `0.8.0` / Johnson-bound `p3-whir` proving stack.
 
+## Research previews
+
+- [A silent first write can reverse a later decision](research/loop_bpd/README.md) reproduces Inkling 2 Mini's proposal with BPD and verifies a public three-visit proof.
+- [BitAgent compression and Qwen feasibility](reports/BITAGENT_TRACEFIXER_ZK_PROOF_SUITE_REPORT.md) separates measured verification times on the published v0.2 suite from generated v0.2.1 fixtures and the pending v0.3 GPU gate.
+
 ## Architecture
 
 `PianoKeyNeckTie` splits exploratory interpretability from finite-field proving at two strict boundaries:

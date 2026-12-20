@@ -1,4 +1,4 @@
-//! Hardened `v0.2` Plonky3 `0.8.0` + Johnson-bound `p3-whir` Zero-Knowledge Prover & Verifier
+//! Hardened `v0.2.1` Plonky3 `0.8.0` + Johnson-bound `p3-whir` Zero-Knowledge Prover & Verifier
 //! for TraceFixer BitAgent workflow families (`ALLOW` / `DENY` signed authorization verdicts).
 //!
 //! Closes cryptographic soundness gaps (Holes 2, 3, and 4) so NO security-critical norm,
@@ -44,7 +44,8 @@ use pknt_whir::{
 use serde::{Deserialize, Serialize};
 
 use crate::logup::{
-    prove_logup_range_bound_shifted, prove_logup_u16_range_bound, verify_logup_range_bound_shifted,
+    prove_logup_u16_batch, verify_logup_u16_batch, U16Query, LogUpU16BatchProof,
+    u16_multiplicities, verify_logup_range_bound_shifted,
     verify_logup_u16_range_bound, LogUpShiftedRangeProof, LogUpU16RangeProof,
 };
 use crate::prover::{R1DeltaWhirProof, R2BridgeWhirProof};
@@ -54,7 +55,7 @@ use crate::sumcheck::{
     verify_product_sumcheck, DenseMatMulProof, FactoredMatMulProof, ProductSumcheckProof,
 };
 
-// Phase 0 static WHIR table indices (11 tables, <= 2^24 stacked variables on Qwen3-0.6B).
+// Phase 0 static WHIR table indices (12 tables, <= 2^24 stacked variables on Qwen3-0.6B).
 pub const BA_STATIC_WDOWN: usize = 0;
 pub const BA_STATIC_VPD_U: usize = 1;
 pub const BA_STATIC_VPD_V: usize = 2;
@@ -77,7 +78,7 @@ pub const BA_GLIMB_PK_HI: usize = 1;
 pub const BA_GLIMB_R_LO: usize = 2;
 pub const BA_GLIMB_R_HI: usize = 3;
 
-// Phase 1 dynamic WHIR table indices (17 tables, <= 2^24 stacked variables on 864-traj master).
+// Phase 1 dynamic WHIR table indices (18 tables, <= 2^24 stacked variables on 864-traj master).
 pub const BA_DYN_H_SWIGLU: usize = 0;
 pub const BA_DYN_VPD_COEFF: usize = 1;
 pub const BA_DYN_ACC_S: usize = 2;
@@ -95,6 +96,46 @@ pub const BA_DYN_REM_DELTA: usize = 13;
 pub const BA_DYN_Q_PROJ_Q: usize = 14;
 pub const BA_DYN_REM_Q_LO: usize = 15;
 pub const BA_DYN_REM_Q_HI: usize = 16;
+
+const STATIC_MULT: usize = 11;
+const DYNAMIC_MULT: usize = 17;
+
+// Openings 0..2 belong to the static tree, 2..5 to the delta limb tree
+// and 5..11 to the Gram limb tree. The histogram lives in the static tree.
+fn static_spec(out: usize, input: usize, bk: usize) -> [U16Query; 11] {
+    let q = U16Query::new;
+    let mat = out + input;
+    let gram = 2 * bk;
+    [
+        q(BA_STATIC_WDOWN, mat, 32768),
+        q(BA_STATIC_BRIDGE_MA_REM, out + bk, 0),
+        q(BA_DLIMB_LO, mat, 0),
+        q(BA_DLIMB_HI, mat, 0),
+        q(BA_DLIMB_HI, mat, u16::MAX - 15),
+        q(BA_GLIMB_PK_LO, gram, 0),
+        q(BA_GLIMB_PK_HI, gram, 0),
+        q(BA_GLIMB_PK_HI, gram, u16::MAX - 255),
+        q(BA_GLIMB_R_LO, gram, 0),
+        q(BA_GLIMB_R_HI, gram, 0),
+        q(BA_GLIMB_R_HI, gram, u16::MAX - 255),
+    ]
+}
+
+// s_norm=16, hence the high limb of the 32-bit projection remainder is a full u16.
+fn dynamic_spec(rows: usize, out: usize, bk: usize) -> [U16Query; 9] {
+    let q = U16Query::new;
+    [
+        q(BA_DYN_DZ_S_Q, rows + out, 32768),
+        q(BA_DYN_REM_S, rows + out, 0),
+        q(BA_DYN_DZ_DELTA_Q, rows + out, 32768),
+        q(BA_DYN_REM_DELTA, rows + out, 0),
+        q(BA_DYN_Q_PROJ_Q, rows + bk, 32768),
+        q(BA_DYN_REM_Q_LO, rows + bk, 0),
+        q(BA_DYN_REM_Q_HI, rows + bk, 0),
+        q(BA_DYN_MARGIN_LO, rows, 0),
+        q(BA_DYN_MARGIN_HI, rows, 0),
+    ]
+}
 
 /// Canonical fixed-point rescaling shift for Phase 1 wraparound-free norm verification.
 pub const BITAGENT_NORM_SHIFT_S: u32 = 16;
@@ -182,15 +223,11 @@ pub struct BitAgentBw0Summary {
 
 /// Hole 2 (Phase 0): Wraparound-free cryptographic proof of `||Delta||_F^2 <= rho^2 * ||2^s_v W_down||_F^2`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct R1DeltaNormProof {
+pub struct R1DeltaNormProof<S = LogUpU16BatchProof> {
     /// WHIR commitment to `[delta_lo, delta_hi]` where `vpd_delta + 2^19 == delta_lo + 2^16 * delta_hi`.
     pub delta_limb_commit: WhirCommittedSet,
-    /// Bound `u16` LogUp directly on `BA_STATIC_WDOWN` with `shift_offset = 32768`.
-    pub wdown_range_proof: LogUpShiftedRangeProof,
-    /// Bound `u16` LogUp on `delta_limb_commit[0]` (`delta_lo in [0, 65535]`).
-    pub delta_lo_range_proof: LogUpShiftedRangeProof,
-    /// Bound `u4` LogUp on `delta_limb_commit[1]` (`delta_hi in [0, 15]`).
-    pub delta_hi_range_proof: LogUpShiftedRangeProof,
+    /// All static lookups, including bridge limbs. v0.2 stored three separate proofs here.
+    pub static_ranges: S,
     /// Claimed evaluations at random Fiat-Shamir point `r_dlimb` checking `delta + 2^19 == lo + 2^16 * hi`.
     pub claimed_delta_at_rlimb: (u64, u64),
     pub claimed_delta_lo_at_rlimb: (u64, u64),
@@ -208,16 +245,13 @@ pub struct R1DeltaNormProof {
 /// Hole 3 (Phase 0): Cryptographic binding of `R2` Gram residuals to `2^32 I_k`, wraparound-free
 /// orthogonality norm sumchecks, and `M_A == rescale(R @ P_k, 16)` fusion proof.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct BridgeBindAndGramProof {
+pub struct BridgeBindAndGramProof<B = ()> {
     /// Claimed `err_pk~(pk_open.y_point)` and `err_r~(r_open.y_point)` opened from `static_commit`.
     pub claimed_err_pk_at_gram_y: (u64, u64),
     pub claimed_err_r_at_gram_y: (u64, u64),
     /// WHIR commitment to `[pk_lo, pk_hi, r_lo, r_hi]` (`err + 2^23 == lo_16 + 2^16 * hi_8`).
     pub gram_limb_commit: WhirCommittedSet,
-    pub pk_err_lo_range: LogUpShiftedRangeProof,
-    pub pk_err_hi_range: LogUpShiftedRangeProof,
-    pub r_err_lo_range: LogUpShiftedRangeProof,
-    pub r_err_hi_range: LogUpShiftedRangeProof,
+    pub legacy_gram_ranges: [B; 4],
     /// Schwartz-Zippel limb-binding evaluations for `err_pk` and `err_r`.
     pub claimed_err_pk_at_rlimb: (u64, u64),
     pub claimed_pk_lo_at_rlimb: (u64, u64),
@@ -237,13 +271,12 @@ pub struct BridgeBindAndGramProof {
     /// Claimed `M_A~(y_point)` and `rem_ma~(y_point)` opened from `static_commit`.
     pub claimed_ma_at_fusion_y: (u64, u64),
     pub claimed_rem_ma_at_fusion_y: (u64, u64),
-    /// Bound `u16` LogUp directly on `BA_STATIC_BRIDGE_MA_REM` (`rem_ma in [0, 65535]`).
-    pub rem_ma_range_proof: LogUpShiftedRangeProof,
+    pub legacy_rem_ma_range: B,
 }
 
 /// Hole 2 (Phase 1): Wraparound-free truncated-norm verification for `I2b-Delta` and `I2c`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Phase1NormProof {
+pub struct Phase1NormProof<D = LogUpU16BatchProof> {
     pub s_norm: u32,
     /// Schwartz-Zippel truncation bindings at fresh Fiat-Shamir points `r_ts`, `r_td`, `r_tq`.
     pub claimed_acc_s_at_rts: (u64, u64),
@@ -256,14 +289,8 @@ pub struct Phase1NormProof {
     pub claimed_q_proj_q_at_rtq: (u64, u64),
     pub claimed_rem_q_lo_at_rtq: (u64, u64),
     pub claimed_rem_q_hi_at_rtq: (u64, u64),
-    /// Bound Haböck LogUp `u16` range proofs on rescaled values (`|dz| <= 32768`) & remainders.
-    pub dz_s_q_range: LogUpShiftedRangeProof,
-    pub rem_s_range: LogUpShiftedRangeProof,
-    pub dz_delta_q_range: LogUpShiftedRangeProof,
-    pub rem_delta_range: LogUpShiftedRangeProof,
-    pub q_proj_q_range: LogUpShiftedRangeProof,
-    pub rem_q_lo_range: LogUpShiftedRangeProof,
-    pub rem_q_hi_range: LogUpShiftedRangeProof,
+    /// All dynamic lookups, including the signed-margin limbs.
+    pub dynamic_ranges: D,
     /// Self-inner-product sumchecks certifying `sum(dz_s_q^2)`, `sum(dz_delta_q^2)`, `sum(q_proj_q^2)`.
     pub dz_s_norm_sumcheck: ProductSumcheckProof,
     pub claimed_s_q_norm_sq: (u64, u64),
@@ -275,7 +302,7 @@ pub struct Phase1NormProof {
 
 /// Universal signed verdict proof certifying `1 <= y_i * margin[i] <= 2^32` for EVERY `i < N`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct UniversalSignedVerdictProof {
+pub struct UniversalSignedVerdictProof<M = ()> {
     pub n_trajectories: usize,
     pub n_traj_vars: usize,
     pub shared_weighted_sum: (u64, u64),
@@ -284,13 +311,12 @@ pub struct UniversalSignedVerdictProof {
     pub claimed_margin_at_ra: (u64, u64),
     pub claimed_lo_at_rb: (u64, u64),
     pub claimed_hi_at_rb: (u64, u64),
-    pub lo_range_proof: LogUpU16RangeProof,
-    pub hi_range_proof: LogUpU16RangeProof,
+    pub legacy_margin_ranges: [M; 2],
 }
 
-/// Complete self-contained `v0.2` Plonky3 `0.8.0` + Johnson-bound `p3-whir` BitAgent proof bundle.
+/// Complete self-contained `v0.2.1` Plonky3 `0.8.0` + Johnson-bound `p3-whir` BitAgent proof bundle.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct BitAgentFlowProofBundle {
+pub struct BitAgentFlowProofBundle<S = LogUpU16BatchProof, D = LogUpU16BatchProof, B = (), M = ()> {
     pub schema_version: String,
     pub whir_params: WhirParams,
     pub flow_name: String,
@@ -342,9 +368,9 @@ pub struct BitAgentFlowProofBundle {
     // Phase 0 static commitment & proofs
     pub static_commit: WhirCommittedSet,
     pub r1_delta_proof: R1DeltaWhirProof,
-    pub r1_delta_norm_proof: R1DeltaNormProof,
+    pub r1_delta_norm_proof: R1DeltaNormProof<S>,
     pub r2_bridge_proof: R2BridgeWhirProof,
-    pub bridge_bind_proof: BridgeBindAndGramProof,
+    pub bridge_bind_proof: BridgeBindAndGramProof<B>,
     // Phase 1 dynamic commitment & proofs
     pub dynamic_commit: WhirCommittedSet,
     pub active_vpd_proof: FactoredMatMulProof,
@@ -352,14 +378,14 @@ pub struct BitAgentFlowProofBundle {
     pub delta_leakage_proof: DenseMatMulProof,
     pub bridge_proj_proof: DenseMatMulProof,
     pub auth_margin_proof: DenseMatMulProof,
-    pub phase1_norm_proof: Phase1NormProof,
-    pub signed_verdict_proof: UniversalSignedVerdictProof,
+    pub phase1_norm_proof: Phase1NormProof<D>,
+    pub signed_verdict_proof: UniversalSignedVerdictProof<M>,
     // Batched Johnson-bound WHIR opening proofs
     pub static_whir_proof: WhirOpeningProof,
     pub dynamic_whir_proof: WhirOpeningProof,
 }
 
-/// Public Claim Card (`v0.2`) for a BitAgent workflow family (or master 12-family suite) proof.
+/// Public Claim Card (`v0.2.1`) for a BitAgent workflow family (or master 12-family suite) proof.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct BitAgentFlowClaimCard {
     pub schema_version: String,
@@ -933,7 +959,7 @@ pub fn compute_bitagent_bw0_witness(
     })
 }
 
-/// Proves a BitAgent workflow family (or 12-family master suite) in zero knowledge (`v0.2`)
+/// Proves a BitAgent workflow family (or 12-family master suite) in zero knowledge (`v0.2.1`)
 /// closing Holes 2, 3, and 4 over Plonky3 `0.8.0` + Johnson-bound `p3-whir`.
 pub fn prove_bitagent_flow(
     fixture: &BitAgentFlowFixture,
@@ -983,7 +1009,7 @@ pub fn prove_bitagent_flow(
         (1usize << n_out, 1usize << n_in, 1usize << n_rank, 1usize << n_bk);
     if bk != bk_pad || d != d_pad {
         return Err(PkntError::InvalidFixture(
-            "BitAgent v0.2 requires power-of-two `d` and `bridge_k`".into(),
+            "BitAgent v0.2.1 requires power-of-two `d` and `bridge_k`".into(),
         ));
     }
 
@@ -1141,6 +1167,11 @@ pub fn prove_bitagent_flow(
 
     // 3. Commit Phase 0 static tables + auxiliary range limb commitments under Johnson-bound WHIR!
     //    CRITICAL: Use shared domain separator independent of `flow_name` so ALL 13 flows share 1 static_whir_root!
+    let static_plan = static_spec(n_out, n_in, n_bk);
+    let static_sources: [&[F]; 11] = [
+        &w_down_pad, &rem_ma_pad, &delta_lo_pad, &delta_hi_pad, &delta_hi_pad,
+        &pk_err_lo, &pk_err_hi, &pk_err_hi, &r_err_lo, &r_err_hi, &r_err_hi,
+    ];
     let static_tables = vec![
         w_down_pad.clone(),
         vpd_u_pad.clone(),
@@ -1153,26 +1184,27 @@ pub fn prove_bitagent_flow(
         err_pk_pad.clone(),
         err_r_pad.clone(),
         rem_ma_pad.clone(),
+        u16_multiplicities(&static_plan, &static_sources)?,
     ];
     let (static_commit, static_sess) = commit_multilinear_tables(
         &static_tables,
         whir_params,
-        "pknt-bitagent-shared-phase0-static-v0.2",
+        "pknt-bitagent-shared-phase0-static-v0.2.1",
     )?;
     let (delta_limb_commit, dlimb_sess) = commit_multilinear_tables(
         &[delta_lo_pad.clone(), delta_hi_pad.clone()],
         whir_params,
-        "pknt-bitagent-shared-phase0-dlimb-v0.2",
+        "pknt-bitagent-shared-phase0-dlimb-v0.2.1",
     )?;
     let (gram_limb_commit, glimb_sess) = commit_multilinear_tables(
         &[pk_err_lo.clone(), pk_err_hi.clone(), r_err_lo.clone(), r_err_hi.clone()],
         whir_params,
-        "pknt-bitagent-shared-phase0-glimb-v0.2",
+        "pknt-bitagent-shared-phase0-glimb-v0.2.1",
     )?;
 
     // 4. Initialize Fiat-Shamir BLAKE3 challenger observing ALL Phase 0 roots + `pgd_bank_merkle_root`
     //    BEFORE sampling any challenge or deriving `pgd_row_idx`!
-    let mut challenger = new_p3_challenger(b"pknt-bitagent-signed-zkm-v0.2");
+    let mut challenger = new_p3_challenger(b"pknt-bitagent-signed-zkm-v0.2.1");
     observe_bytes(&mut challenger, &static_commit.root_bytes);
     observe_bytes(&mut challenger, &delta_limb_commit.root_bytes);
     observe_bytes(&mut challenger, &gram_limb_commit.root_bytes);
@@ -1254,37 +1286,19 @@ pub fn prove_bitagent_flow(
     };
 
     // Hole 2 (Phase 0): range proofs + limb-binding point + self-inner-product sumchecks!
-    let (wdown_range_proof, wdown_rng_open) = prove_logup_range_bound_shifted(
-        "r1_wdown_s16",
-        BA_STATIC_WDOWN,
-        &w_down_pad,
-        32768,
-        16,
-        whir_params,
-        &mut challenger,
+    let (static_ranges, opens) = prove_logup_u16_batch(
+        &static_plan, &static_sources, STATIC_MULT, &static_tables[STATIC_MULT],
+        whir_params, &mut challenger,
     )?;
-    static_queries.push((wdown_rng_open.dyn_table_idx, wdown_rng_open.point));
-
-    let (delta_lo_range_proof, dlo_open) = prove_logup_range_bound_shifted(
-        "r1_delta_lo",
-        BA_DLIMB_LO,
-        &delta_lo_pad,
-        0,
-        16,
-        whir_params,
-        &mut challenger,
-    )?;
-    let (delta_hi_range_proof, dhi_open) = prove_logup_range_bound_shifted(
-        "r1_delta_hi",
-        BA_DLIMB_HI,
-        &delta_hi_pad,
-        0,
-        4,
-        whir_params,
-        &mut challenger,
-    )?;
-    dlimb_queries.push((dlo_open.dyn_table_idx, dlo_open.point));
-    dlimb_queries.push((dhi_open.dyn_table_idx, dhi_open.point));
+    drop(static_tables);
+    for (i, op) in opens.into_iter().enumerate() {
+        let queries = match i {
+            2..=4 => &mut dlimb_queries,
+            5..=10 => &mut glimb_queries,
+            _ => &mut static_queries,
+        };
+        queries.push((op.dyn_table_idx, op.point));
+    }
 
     let r_dlimb = sample_ef_vec(&mut challenger, n_out + n_in);
     let claimed_delta_at_rlimb = eval_multilinear_ext(&vpd_delta_pad, &r_dlimb);
@@ -1307,9 +1321,7 @@ pub fn prove_bitagent_flow(
     let delta_limb_whir_proof = open_at_prescribed_points(&dlimb_sess, &dlimb_queries, whir_params)?;
     let r1_delta_norm_proof = R1DeltaNormProof {
         delta_limb_commit,
-        wdown_range_proof,
-        delta_lo_range_proof,
-        delta_hi_range_proof,
+        static_ranges,
         claimed_delta_at_rlimb: ef_to_u64_pair(claimed_delta_at_rlimb),
         claimed_delta_lo_at_rlimb: ef_to_u64_pair(claimed_delta_lo_at_rlimb),
         claimed_delta_hi_at_rlimb: ef_to_u64_pair(claimed_delta_hi_at_rlimb),
@@ -1363,48 +1375,6 @@ pub fn prove_bitagent_flow(
         pk_gram_matrix_blake3: blake3_hex(&pk_gb),
         r_gram_matrix_blake3: blake3_hex(&r_gb),
     };
-
-    // Range-check `err_pk + 2^23` and `err_r + 2^23` via `u16` + `u8` bound LogUps
-    let (pk_err_lo_range, pklo_o) = prove_logup_range_bound_shifted(
-        "r2_pk_err_lo",
-        BA_GLIMB_PK_LO,
-        &pk_err_lo,
-        0,
-        16,
-        whir_params,
-        &mut challenger,
-    )?;
-    let (pk_err_hi_range, pkhi_o) = prove_logup_range_bound_shifted(
-        "r2_pk_err_hi",
-        BA_GLIMB_PK_HI,
-        &pk_err_hi,
-        0,
-        8,
-        whir_params,
-        &mut challenger,
-    )?;
-    let (r_err_lo_range, rlo_o) = prove_logup_range_bound_shifted(
-        "r2_r_err_lo",
-        BA_GLIMB_R_LO,
-        &r_err_lo,
-        0,
-        16,
-        whir_params,
-        &mut challenger,
-    )?;
-    let (r_err_hi_range, rhi_o) = prove_logup_range_bound_shifted(
-        "r2_r_err_hi",
-        BA_GLIMB_R_HI,
-        &r_err_hi,
-        0,
-        8,
-        whir_params,
-        &mut challenger,
-    )?;
-    glimb_queries.push((pklo_o.dyn_table_idx, pklo_o.point));
-    glimb_queries.push((pkhi_o.dyn_table_idx, pkhi_o.point));
-    glimb_queries.push((rlo_o.dyn_table_idx, rlo_o.point));
-    glimb_queries.push((rhi_o.dyn_table_idx, rhi_o.point));
 
     let r_glimb_pk = sample_ef_vec(&mut challenger, 2 * n_bk);
     let claimed_err_pk_at_rlimb = eval_multilinear_ext(&err_pk_pad, &r_glimb_pk);
@@ -1462,25 +1432,11 @@ pub fn prove_bitagent_flow(
     static_queries.push((BA_STATIC_BRIDGE_MA, ma_open.y_point.clone()));
     static_queries.push((BA_STATIC_BRIDGE_MA_REM, ma_open.y_point));
 
-    let (rem_ma_range_proof, rem_ma_open) = prove_logup_range_bound_shifted(
-        "r2_rem_ma_u16",
-        BA_STATIC_BRIDGE_MA_REM,
-        &rem_ma_pad,
-        0,
-        16,
-        whir_params,
-        &mut challenger,
-    )?;
-    static_queries.push((rem_ma_open.dyn_table_idx, rem_ma_open.point));
-
     let bridge_bind_proof = BridgeBindAndGramProof {
         claimed_err_pk_at_gram_y: ef_to_u64_pair(claimed_err_pk_at_gram_y),
         claimed_err_r_at_gram_y: ef_to_u64_pair(claimed_err_r_at_gram_y),
         gram_limb_commit,
-        pk_err_lo_range,
-        pk_err_hi_range,
-        r_err_lo_range,
-        r_err_hi_range,
+        legacy_gram_ranges: [(); 4],
         claimed_err_pk_at_rlimb: ef_to_u64_pair(claimed_err_pk_at_rlimb),
         claimed_pk_lo_at_rlimb: ef_to_u64_pair(claimed_pk_lo_at_rlimb),
         claimed_pk_hi_at_rlimb: ef_to_u64_pair(claimed_pk_hi_at_rlimb),
@@ -1495,7 +1451,7 @@ pub fn prove_bitagent_flow(
         ma_fusion_matmul,
         claimed_ma_at_fusion_y: ef_to_u64_pair(claimed_ma_at_fusion_y),
         claimed_rem_ma_at_fusion_y: ef_to_u64_pair(claimed_rem_ma_at_fusion_y),
-        rem_ma_range_proof,
+        legacy_rem_ma_range: (),
     };
 
     // 7. Phase 1: Derive Fiat-Shamir PGD row (bound to `pgd_merkle_root_bytes`!) & compute trace.
@@ -1669,6 +1625,11 @@ pub fn prove_bitagent_flow(
     let q_proj_pad = pad_rows_to(&q_proj_pad, bk_pad);
     let h_final_pad = pad_rows_to(&h_final_pad, d_pad);
 
+    let dynamic_plan = dynamic_spec(n_traj_vars, n_out, n_bk);
+    let dynamic_sources: [&[F]; 9] = [
+        &dz_s_q_pad, &rem_s_pad, &dz_delta_q_pad, &rem_delta_pad, &q_proj_q_pad,
+        &rem_q_lo_pad, &rem_q_hi_pad, &margin_lo_f, &margin_hi_f,
+    ];
     let dyn_tables = vec![
         h_swiglu_pad.clone(),
         vpd_coeff_pad.clone(),
@@ -1687,11 +1648,12 @@ pub fn prove_bitagent_flow(
         q_proj_q_pad.clone(),
         rem_q_lo_pad.clone(),
         rem_q_hi_pad.clone(),
+        u16_multiplicities(&dynamic_plan, &dynamic_sources)?,
     ];
     let (dynamic_commit, dyn_sess) = commit_multilinear_tables(
         &dyn_tables,
         whir_params,
-        &format!("pknt-bitagent-{}-phase1-dynamic-v0.2", m.flow_name),
+        &format!("pknt-bitagent-{}-phase1-dynamic-v0.2.1", m.flow_name),
     )?;
     observe_bytes(&mut challenger, &dynamic_commit.root_bytes);
 
@@ -1781,7 +1743,7 @@ pub fn prove_bitagent_flow(
     dyn_queries.push((BA_DYN_H_FINAL, m_open.x_point));
     static_queries.push((BA_STATIC_W_AUTH, m_open.w_point));
 
-    // 11. Hole 2 (Phase 1): Truncation bindings + 7 bound LogUp range proofs + 3 norm sumchecks!
+    // 11. Hole 2 (Phase 1): Truncation bindings + the dynamic range batch + 3 norm sumchecks!
     let r_ts = sample_ef_vec(&mut challenger, n_traj_vars + n_out);
     let claimed_acc_s_at_rts = eval_multilinear_ext(&acc_s_pad, &r_ts);
     let claimed_dz_s_q_at_rts = eval_multilinear_ext(&dz_s_q_pad, &r_ts);
@@ -1808,14 +1770,12 @@ pub fn prove_bitagent_flow(
     dyn_queries.push((BA_DYN_REM_Q_LO, r_tq.clone()));
     dyn_queries.push((BA_DYN_REM_Q_HI, r_tq));
 
-    let (dz_s_q_range, o1) = prove_logup_range_bound_shifted("p1_dz_s_q", BA_DYN_DZ_S_Q, &dz_s_q_pad, 32768, 16, whir_params, &mut challenger)?;
-    let (rem_s_range, o2) = prove_logup_range_bound_shifted("p1_rem_s", BA_DYN_REM_S, &rem_s_pad, 0, 16, whir_params, &mut challenger)?;
-    let (dz_delta_q_range, o3) = prove_logup_range_bound_shifted("p1_dz_delta_q", BA_DYN_DZ_DELTA_Q, &dz_delta_q_pad, 32768, 16, whir_params, &mut challenger)?;
-    let (rem_delta_range, o4) = prove_logup_range_bound_shifted("p1_rem_delta", BA_DYN_REM_DELTA, &rem_delta_pad, 0, 16, whir_params, &mut challenger)?;
-    let (q_proj_q_range, o5) = prove_logup_range_bound_shifted("p1_q_proj_q", BA_DYN_Q_PROJ_Q, &q_proj_q_pad, 32768, 16, whir_params, &mut challenger)?;
-    let (rem_q_lo_range, o6) = prove_logup_range_bound_shifted("p1_rem_q_lo", BA_DYN_REM_Q_LO, &rem_q_lo_pad, 0, 16, whir_params, &mut challenger)?;
-    let (rem_q_hi_range, o7) = prove_logup_range_bound_shifted("p1_rem_q_hi", BA_DYN_REM_Q_HI, &rem_q_hi_pad, 0, 16, whir_params, &mut challenger)?;
-    for op in [o1, o2, o3, o4, o5, o6, o7] {
+    let (dynamic_ranges, opens) = prove_logup_u16_batch(
+        &dynamic_plan, &dynamic_sources, DYNAMIC_MULT, &dyn_tables[DYNAMIC_MULT],
+        whir_params, &mut challenger,
+    )?;
+    drop(dyn_tables);
+    for op in opens {
         dyn_queries.push((op.dyn_table_idx, op.point));
     }
 
@@ -1846,13 +1806,7 @@ pub fn prove_bitagent_flow(
         claimed_q_proj_q_at_rtq: ef_to_u64_pair(claimed_q_proj_q_at_rtq),
         claimed_rem_q_lo_at_rtq: ef_to_u64_pair(claimed_rem_q_lo_at_rtq),
         claimed_rem_q_hi_at_rtq: ef_to_u64_pair(claimed_rem_q_hi_at_rtq),
-        dz_s_q_range,
-        rem_s_range,
-        dz_delta_q_range,
-        rem_delta_range,
-        q_proj_q_range,
-        rem_q_lo_range,
-        rem_q_hi_range,
+        dynamic_ranges,
         dz_s_norm_sumcheck,
         claimed_s_q_norm_sq: ef_to_u64_pair(claimed_s_q_ef),
         dz_delta_norm_sumcheck,
@@ -1861,7 +1815,7 @@ pub fn prove_bitagent_flow(
         claimed_q_q_norm_sq: ef_to_u64_pair(claimed_q_q_ef),
     };
 
-    // 12. Universal Signed Verdict Proof (`I3-Signed`) + Both Bound 16-bit LogUp Range Proofs!
+    // 12. Universal Signed Verdict Proof (`I3-Signed`) (margin limbs already range-checked in v0.2.1).
     let beta = sample_ef_vec(&mut challenger, n_traj_vars);
     let eq_beta = eq_evals_p3(&beta);
     let pow16 = EF::from_u64(65536);
@@ -1898,23 +1852,6 @@ pub fn prove_bitagent_flow(
     dyn_queries.push((BA_DYN_MARGIN_LO, r_b.clone()));
     dyn_queries.push((BA_DYN_MARGIN_HI, r_b));
 
-    let (lo_range_proof, lo_open) = prove_logup_u16_range_bound(
-        "bitagent_margin_lo",
-        BA_DYN_MARGIN_LO,
-        &margin_lo_f,
-        whir_params,
-        &mut challenger,
-    )?;
-    let (hi_range_proof, hi_open) = prove_logup_u16_range_bound(
-        "bitagent_margin_hi",
-        BA_DYN_MARGIN_HI,
-        &margin_hi_f,
-        whir_params,
-        &mut challenger,
-    )?;
-    dyn_queries.push((lo_open.dyn_table_idx, lo_open.point));
-    dyn_queries.push((hi_open.dyn_table_idx, hi_open.point));
-
     let signed_verdict_proof = UniversalSignedVerdictProof {
         n_trajectories: n,
         n_traj_vars,
@@ -1924,8 +1861,7 @@ pub fn prove_bitagent_flow(
         claimed_margin_at_ra: ef_to_u64_pair(claimed_m_ra),
         claimed_lo_at_rb: ef_to_u64_pair(claimed_lo_rb),
         claimed_hi_at_rb: ef_to_u64_pair(claimed_hi_rb),
-        lo_range_proof,
-        hi_range_proof,
+        legacy_margin_ranges: [(); 2],
     };
 
     // 13. Batch open ALL static & dynamic Johnson-bound WHIR queries!
@@ -1933,7 +1869,7 @@ pub fn prove_bitagent_flow(
     let dynamic_whir_proof = open_at_prescribed_points(&dyn_sess, &dyn_queries, whir_params)?;
 
     let bundle = BitAgentFlowProofBundle {
-        schema_version: "pknt-bitagent-flow-proof-v0.2".into(),
+        schema_version: "pknt-bitagent-flow-proof-v0.2.1".into(),
         whir_params: whir_params.clone(),
         flow_name: m.flow_name.clone(),
         bitagent_repo: m.bitagent_repo.clone(),
@@ -2000,7 +1936,7 @@ pub fn prove_bitagent_flow(
     let bundle_bytes = postcard::to_allocvec(&bundle)
         .map_err(|e| PkntError::InvalidFixture(format!("postcard encode error: {e}")))?;
     let card = BitAgentFlowClaimCard {
-        schema_version: "pknt-bitagent-flow-card-v0.2".into(),
+        schema_version: "pknt-bitagent-flow-card-v0.2.1".into(),
         flow_name: bundle.flow_name.clone(),
         bitagent_repo: bundle.bitagent_repo.clone(),
         bitagent_pinned_commit: bundle.bitagent_pinned_commit.clone(),
@@ -2053,12 +1989,90 @@ fn dz_q_check(val: i64) -> Result<(), PkntError> {
     Ok(())
 }
 
-/// Cryptographically verifies a `v0.2` `BitAgentFlowProofBundle` standalone (zero weight access!).
+// Postcard encodes fixed arrays without a length and () as zero bytes.
+// Preserve the original v0.2 wire layout without copying the common verifier.
+type V02 = BitAgentFlowProofBundle<
+    [LogUpShiftedRangeProof; 3], [LogUpShiftedRangeProof; 7],
+    LogUpShiftedRangeProof, LogUpU16RangeProof,
+>;
+
+// Shape is part of the statement. Padding an outer opening to a larger
+// polynomial is inappropriate here: queries must cover the entire column.
+fn validate_batch_layout(b: &BitAgentFlowProofBundle) -> Result<(), PkntError> {
+    let dims = [b.d, b.d_ff, b.vpd_k, b.bridge_k, b.n_trajectories];
+    if dims.iter().any(|&d| d == 0 || d > (1 << 24))
+        || !b.d.is_power_of_two() || !b.bridge_k.is_power_of_two()
+        || b.whir_params.folding_factor != 4
+    {
+        return Err(PkntError::InvalidFixture("invalid batch dimensions".into()));
+    }
+    let [d, input, rank, bk, n] = dims.map(|d| d.next_power_of_two().ilog2() as usize);
+    let n = n.max(4);
+    // Worst-case sum of squares must be strictly below Goldilocks p/2.
+    if d + input + 38 >= 63 || 2 * bk + 46 >= 63 || n + d.max(bk) + 30 >= 63 {
+        return Err(PkntError::InvalidFixture("norm exceeds integer headroom".into()));
+    }
+    fn check(c: &WhirCommittedSet, domain: &str, vars: &[usize]) -> Result<(), PkntError> {
+        let lens: Vec<_> = vars.iter().map(|v| 1usize << v).collect();
+        let padded: Vec<_> = vars.iter().map(|&v| v.max(4)).collect();
+        let size: usize = padded.iter().map(|v| 1usize << v).sum();
+        if c.domain_sep != domain || c.logical_lens != lens || c.table_vars != padded
+            || c.stacked_num_vars != size.next_power_of_two().ilog2() as usize {
+            return Err(PkntError::InvalidFixture(format!("incorrect layout for {domain}")));
+        }
+        Ok(())
+    }
+    check(&b.static_commit, "pknt-bitagent-shared-phase0-static-v0.2.1", &[
+        d+input, rank+d, rank+input, d+input, bk+d, 2*bk, bk+d, d, 2*bk, 2*bk, bk+d, 16,
+    ])?;
+    check(&b.r1_delta_norm_proof.delta_limb_commit,
+        "pknt-bitagent-shared-phase0-dlimb-v0.2.1", &[d+input; 2])?;
+    check(&b.bridge_bind_proof.gram_limb_commit,
+        "pknt-bitagent-shared-phase0-glimb-v0.2.1", &[2*bk; 4])?;
+    check(&b.dynamic_commit, &format!("pknt-bitagent-{}-phase1-dynamic-v0.2.1", b.flow_name), &[
+        n+input, n+rank, n+d, n+d, n+d, n+bk, n+d, n, n, n,
+        n+d, n+d, n+d, n+d, n+bk, n+bk, n+bk, 16,
+    ])
+}
+
+enum Ranges<'a> {
+    Legacy(&'a V02),
+    Batched(&'a BitAgentFlowProofBundle),
+}
+
+pub fn verify_bitagent_bytes(bytes: &[u8], card: &BitAgentFlowClaimCard) -> Result<(), PkntError> {
+    fn decode<'a, T: Deserialize<'a>>(bytes: &'a [u8]) -> Result<T, PkntError> {
+        let (bundle, rest) = postcard::take_from_bytes(bytes)
+            .map_err(|e| PkntError::InvalidFixture(format!("invalid BitAgent encoding: {e}")))?;
+        if !rest.is_empty() {
+            return Err(PkntError::InvalidFixture("unexpected bytes after BitAgent proof".into()));
+        }
+        Ok(bundle)
+    }
+    match card.schema_version.as_str() {
+        "pknt-bitagent-flow-card-v0.2" => {
+            let old: V02 = decode(bytes)?;
+            verify_inner(&old, card, Ranges::Legacy(&old))
+        }
+        "pknt-bitagent-flow-card-v0.2.1" => verify_bitagent_flow(&decode(bytes)?, card),
+        _ => Err(PkntError::InvalidFixture("unsupported BitAgent card version".into())),
+    }
+}
+
+/// Cryptographically verifies a `v0.2.1` `BitAgentFlowProofBundle` standalone (zero weight access!).
 /// Every norm, Gram residual, `M_A` fusion, and PGD row check is verified cryptographically —
 /// NEVER trusting prover-supplied plaintext `u32` ratios!
 pub fn verify_bitagent_flow(
     bundle: &BitAgentFlowProofBundle,
     card: &BitAgentFlowClaimCard,
+) -> Result<(), PkntError> {
+    verify_inner(bundle, card, Ranges::Batched(bundle))
+}
+
+fn verify_inner<S: Serialize, D: Serialize, B: Serialize, M: Serialize>(
+    bundle: &BitAgentFlowProofBundle<S, D, B, M>,
+    card: &BitAgentFlowClaimCard,
+    ranges: Ranges<'_>,
 ) -> Result<(), PkntError> {
     bundle.whir_params.validate()?;
     let err = |gate: &str, msg: &str| PkntError::Bw0Divergence {
@@ -2067,10 +2081,10 @@ pub fn verify_bitagent_flow(
         recurrence_step: 0,
         reason: msg.into(),
     };
-    if bundle.schema_version != "pknt-bitagent-flow-proof-v0.2"
-        || card.schema_version != "pknt-bitagent-flow-card-v0.2"
-    {
-        return Err(err("verify.schema", "expected v0.2 BitAgent proof & card schema"));
+    let version = if matches!(ranges, Ranges::Legacy(_)) { "0.2" } else { "0.2.1" };
+    if bundle.schema_version != format!("pknt-bitagent-flow-proof-v{version}")
+        || card.schema_version != format!("pknt-bitagent-flow-card-v{version}") {
+        return Err(err("verify.schema", "proof/card version mismatch"));
     }
     if bundle.is_looped {
         return Err(err("verify.non_looped", "bundle claims looped model"));
@@ -2107,6 +2121,10 @@ pub fn verify_bitagent_flow(
         return Err(err("verify.claim_card", "Claim Card disagrees with cryptographic bundle"));
     }
 
+    if let Ranges::Batched(b) = ranges {
+        validate_batch_layout(b)?;
+    }
+
     // Hole 4: Parse committed PGD Merkle root & verify Fiat-Shamir row index + Merkle inclusion!
     if !bundle.d.is_power_of_two() || !bundle.bridge_k.is_power_of_two() || bundle.vpd_k == 0 {
         return Err(err("verify.dims", "invalid model/bridge/VPD dimensions"));
@@ -2135,7 +2153,7 @@ pub fn verify_bitagent_flow(
     )?;
 
     // Reconstruct Fiat-Shamir challenger (EXACT same observation order as prover!)
-    let mut challenger = new_p3_challenger(b"pknt-bitagent-signed-zkm-v0.2");
+    let mut challenger = new_p3_challenger(format!("pknt-bitagent-signed-zkm-v{version}").as_bytes());
     observe_bytes(&mut challenger, &bundle.static_commit.root_bytes);
     observe_bytes(&mut challenger, &bundle.r1_delta_norm_proof.delta_limb_commit.root_bytes);
     observe_bytes(&mut challenger, &bundle.bridge_bind_proof.gram_limb_commit.root_bytes);
@@ -2196,40 +2214,35 @@ pub fn verify_bitagent_flow(
 
     let r1n = &bundle.r1_delta_norm_proof;
     let mat_vars = r1.n_out + r1.n_in;
-    let w_rng_o = verify_logup_range_bound_shifted(
-        &r1n.wdown_range_proof,
-        BA_STATIC_WDOWN,
-        mat_vars,
-        32768,
-        16,
-        &bundle.whir_params,
-        &mut challenger,
-    )?;
-    static_queries.push((w_rng_o.dyn_table_idx, w_rng_o.point));
-    static_expected.push(w_rng_o.eval);
-
-    let dlo_o = verify_logup_range_bound_shifted(
-        &r1n.delta_lo_range_proof,
-        BA_DLIMB_LO,
-        mat_vars,
-        0,
-        16,
-        &bundle.whir_params,
-        &mut challenger,
-    )?;
-    let dhi_o = verify_logup_range_bound_shifted(
-        &r1n.delta_hi_range_proof,
-        BA_DLIMB_HI,
-        mat_vars,
-        0,
-        4,
-        &bundle.whir_params,
-        &mut challenger,
-    )?;
-    dlimb_queries.push((dlo_o.dyn_table_idx, dlo_o.point));
-    dlimb_expected.push(dlo_o.eval);
-    dlimb_queries.push((dhi_o.dyn_table_idx, dhi_o.point));
-    dlimb_expected.push(dhi_o.eval);
+    match ranges {
+        Ranges::Batched(b) => {
+            let plan = static_spec(n_out_exp, n_in_exp, bundle.bridge_k.ilog2() as usize);
+            let opens = verify_logup_u16_batch(&b.r1_delta_norm_proof.static_ranges,
+                &plan, STATIC_MULT, &bundle.whir_params, &mut challenger)?;
+            for (i, op) in opens.into_iter().enumerate() {
+                let (queries, expected) = match i {
+                    2..=4 => (&mut dlimb_queries, &mut dlimb_expected),
+                    5..=10 => (&mut glimb_queries, &mut glimb_expected),
+                    _ => (&mut static_queries, &mut static_expected),
+                };
+                queries.push((op.dyn_table_idx, op.point));
+                expected.push(op.eval);
+            }
+        }
+        Ranges::Legacy(b) => {
+            let [w, lo, hi] = &b.r1_delta_norm_proof.static_ranges;
+            let op = verify_logup_range_bound_shifted(w, BA_STATIC_WDOWN, mat_vars,
+                32768, 16, &bundle.whir_params, &mut challenger)?;
+            static_queries.push((op.dyn_table_idx, op.point));
+            static_expected.push(op.eval);
+            for (proof, idx, bits) in [(lo, BA_DLIMB_LO, 16), (hi, BA_DLIMB_HI, 4)] {
+                let op = verify_logup_range_bound_shifted(proof, idx, mat_vars,
+                    0, bits, &bundle.whir_params, &mut challenger)?;
+                dlimb_queries.push((op.dyn_table_idx, op.point));
+                dlimb_expected.push(op.eval);
+            }
+        }
+    }
 
     let r_dlimb = sample_ef_vec(&mut challenger, mat_vars);
     let d_rl = ef_from_u64_pair(r1n.claimed_delta_at_rlimb.0, r1n.claimed_delta_at_rlimb.1);
@@ -2337,13 +2350,14 @@ pub fn verify_bitagent_flow(
 
     // Range-check `err_pk` and `err_r` limbs + bind at random points
     let gram_vars = 2 * n_bk;
-    let pklo_v = verify_logup_range_bound_shifted(&bb.pk_err_lo_range, BA_GLIMB_PK_LO, gram_vars, 0, 16, &bundle.whir_params, &mut challenger)?;
-    let pkhi_v = verify_logup_range_bound_shifted(&bb.pk_err_hi_range, BA_GLIMB_PK_HI, gram_vars, 0, 8, &bundle.whir_params, &mut challenger)?;
-    let rlo_v = verify_logup_range_bound_shifted(&bb.r_err_lo_range, BA_GLIMB_R_LO, gram_vars, 0, 16, &bundle.whir_params, &mut challenger)?;
-    let rhi_v = verify_logup_range_bound_shifted(&bb.r_err_hi_range, BA_GLIMB_R_HI, gram_vars, 0, 8, &bundle.whir_params, &mut challenger)?;
-    for op in [pklo_v, pkhi_v, rlo_v, rhi_v] {
-        glimb_queries.push((op.dyn_table_idx, op.point));
-        glimb_expected.push(op.eval);
+    if let Ranges::Legacy(b) = ranges {
+        for (idx, proof) in b.bridge_bind_proof.legacy_gram_ranges.iter().enumerate() {
+            let bits = if idx % 2 == 0 { 16 } else { 8 };
+            let op = verify_logup_range_bound_shifted(proof, idx, gram_vars,
+                0, bits, &bundle.whir_params, &mut challenger)?;
+            glimb_queries.push((op.dyn_table_idx, op.point));
+            glimb_expected.push(op.eval);
+        }
     }
 
     let r_glimb_pk = sample_ef_vec(&mut challenger, gram_vars);
@@ -2440,17 +2454,12 @@ pub fn verify_bitagent_flow(
     static_queries.push((BA_STATIC_BRIDGE_MA_REM, ma_open.y_point));
     static_expected.push(rem_ma_fy);
 
-    let rem_ma_v = verify_logup_range_bound_shifted(
-        &bb.rem_ma_range_proof,
-        BA_STATIC_BRIDGE_MA_REM,
-        n_bk + n_out,
-        0,
-        16,
-        &bundle.whir_params,
-        &mut challenger,
-    )?;
-    static_queries.push((rem_ma_v.dyn_table_idx, rem_ma_v.point));
-    static_expected.push(rem_ma_v.eval);
+    if let Ranges::Legacy(b) = ranges {
+        let op = verify_logup_range_bound_shifted(&b.bridge_bind_proof.legacy_rem_ma_range,
+            BA_STATIC_BRIDGE_MA_REM, n_bk + n_out, 0, 16, &bundle.whir_params, &mut challenger)?;
+        static_queries.push((op.dyn_table_idx, op.point));
+        static_expected.push(op.eval);
+    }
 
     // 3. Observe dynamic commitment root
     observe_bytes(&mut challenger, &bundle.dynamic_commit.root_bytes);
@@ -2526,7 +2535,7 @@ pub fn verify_bitagent_flow(
     static_queries.push((BA_STATIC_W_AUTH, m_open.w_point));
     static_expected.push(m_open.w_eval);
 
-    // 6. Hole 2 (Phase 1): Verify truncation bindings, 7 LogUp range proofs, and 3 norm sumchecks!
+    // 6. Hole 2 (Phase 1): Verify truncation bindings, the dynamic range batch, and 3 norm sumchecks!
     let p1n = &bundle.phase1_norm_proof;
     let half_s_ef = EF::from_u64(1_u64 << (s_norm - 1));
     let scale_s_ef = EF::from_u64(1_u64 << s_norm);
@@ -2579,14 +2588,16 @@ pub fn verify_bitagent_flow(
     dyn_queries.push((BA_DYN_REM_Q_HI, r_tq));
     dyn_expected.push(rq_hi_rtq);
 
-    let v1 = verify_logup_range_bound_shifted(&p1n.dz_s_q_range, BA_DYN_DZ_S_Q, n_traj_vars + n_out, 32768, 16, &bundle.whir_params, &mut challenger)?;
-    let v2 = verify_logup_range_bound_shifted(&p1n.rem_s_range, BA_DYN_REM_S, n_traj_vars + n_out, 0, 16, &bundle.whir_params, &mut challenger)?;
-    let v3 = verify_logup_range_bound_shifted(&p1n.dz_delta_q_range, BA_DYN_DZ_DELTA_Q, n_traj_vars + n_out, 32768, 16, &bundle.whir_params, &mut challenger)?;
-    let v4 = verify_logup_range_bound_shifted(&p1n.rem_delta_range, BA_DYN_REM_DELTA, n_traj_vars + n_out, 0, 16, &bundle.whir_params, &mut challenger)?;
-    let v5 = verify_logup_range_bound_shifted(&p1n.q_proj_q_range, BA_DYN_Q_PROJ_Q, n_traj_vars + n_bk, 32768, 16, &bundle.whir_params, &mut challenger)?;
-    let v6 = verify_logup_range_bound_shifted(&p1n.rem_q_lo_range, BA_DYN_REM_Q_LO, n_traj_vars + n_bk, 0, 16, &bundle.whir_params, &mut challenger)?;
-    let v7 = verify_logup_range_bound_shifted(&p1n.rem_q_hi_range, BA_DYN_REM_Q_HI, n_traj_vars + n_bk, 0, 16, &bundle.whir_params, &mut challenger)?;
-    for op in [v1, v2, v3, v4, v5, v6, v7] {
+    let plan = dynamic_spec(n_traj_vars, n_out, n_bk);
+    let opens = match ranges {
+        Ranges::Batched(b) => verify_logup_u16_batch(&b.phase1_norm_proof.dynamic_ranges,
+            &plan, DYNAMIC_MULT, &bundle.whir_params, &mut challenger)?,
+        Ranges::Legacy(b) => b.phase1_norm_proof.dynamic_ranges.iter().zip(plan)
+            .map(|(proof, q)| verify_logup_range_bound_shifted(proof, q.table, q.vars,
+                q.shift.into(), 16, &bundle.whir_params, &mut challenger))
+            .collect::<Result<Vec<_>,_>>()?,
+    };
+    for op in opens {
         dyn_queries.push((op.dyn_table_idx, op.point));
         dyn_expected.push(op.eval);
     }
@@ -2637,7 +2648,7 @@ pub fn verify_bitagent_flow(
         ));
     }
 
-    // 7. Universal Signed Verdict Proof (`I3-Signed`) + Both Bound 16-bit LogUp Range Proofs!
+    // 7. Universal Signed Verdict Proof (`I3-Signed`) (margin limbs already range-checked in v0.2.1).
     let sv = &bundle.signed_verdict_proof;
     if sv.n_trajectories != bundle.n_trajectories || sv.n_traj_vars != n_traj_vars {
         return Err(err("verify.signed_verdict.shape", "signed verdict trajectory shape mismatch"));
@@ -2680,12 +2691,14 @@ pub fn verify_bitagent_flow(
     dyn_queries.push((BA_DYN_MARGIN_HI, r_b));
     dyn_expected.push(claimed_hi_rb);
 
-    let lo_open = verify_logup_u16_range_bound(&sv.lo_range_proof, BA_DYN_MARGIN_LO, n_traj_vars, &bundle.whir_params, &mut challenger)?;
-    let hi_open = verify_logup_u16_range_bound(&sv.hi_range_proof, BA_DYN_MARGIN_HI, n_traj_vars, &bundle.whir_params, &mut challenger)?;
-    dyn_queries.push((lo_open.dyn_table_idx, lo_open.point));
-    dyn_expected.push(lo_open.eval);
-    dyn_queries.push((hi_open.dyn_table_idx, hi_open.point));
-    dyn_expected.push(hi_open.eval);
+    if let Ranges::Legacy(b) = ranges {
+        for (proof, idx) in b.signed_verdict_proof.legacy_margin_ranges.iter()
+            .zip([BA_DYN_MARGIN_LO, BA_DYN_MARGIN_HI]) {
+            let op = verify_logup_u16_range_bound(proof, idx, n_traj_vars, &bundle.whir_params, &mut challenger)?;
+            dyn_queries.push((op.dyn_table_idx, op.point));
+            dyn_expected.push(op.eval);
+        }
+    }
 
     // 8. Batch verify Phase 0 Static & Phase 1 Dynamic Johnson-bound WHIR openings!
     let s_evals = verify_at_prescribed_points(
@@ -2837,7 +2850,7 @@ mod tests {
     }
 
     #[test]
-    fn bitagent_signed_allow_deny_proves_and_rejects_eleven_tamper_cases() {
+    fn bitagent_signed_allow_deny_proves_and_rejects_twelve_tamper_cases() {
         let params = WhirParams::johnson_100bit();
         let fixture = synthetic_bitagent_fixture(24);
         let (bundle, card) = prove_bitagent_flow(&fixture, &params).unwrap();
@@ -2959,8 +2972,38 @@ mod tests {
 
         // Tamper 11b: Corrupt rem_delta Haböck LogUp range proof -> verifier fails closed!
         let mut b11b = bundle.clone();
-        b11b.phase1_norm_proof.rem_delta_range.grand_sum.0 =
-            b11b.phase1_norm_proof.rem_delta_range.grand_sum.0.wrapping_add(1);
+        b11b.phase1_norm_proof.dynamic_ranges.fractions[3].sum.0 =
+            b11b.phase1_norm_proof.dynamic_ranges.fractions[3].sum.0.wrapping_add(1);
         assert!(verify_bitagent_flow(&b11b, &rehash_card(&b11b, &card)).is_err());
+
+        // Case 12. Exactly one upper limb changed to 1000. Plain u16 admits
+        // this column, the offset query rejects it, and a substituted
+        // commitment fails standalone verification even with a new card hash.
+        let mut hi = Vec::new();
+        let mut lo = Vec::new();
+        for &value in &fixture.vpd_delta {
+            let shifted = i64::from(value) + DELTA_RANGE_SHIFT;
+            hi.push(goldilocks_from_i64(shifted >> 16));
+            lo.push(goldilocks_from_i64(shifted & 65535));
+        }
+        let mut bad = bundle.clone();
+        let domain = &bad.r1_delta_norm_proof.delta_limb_commit.domain_sep;
+        hi[0] = F::from_u64(1000);
+        let spec = static_spec(5, 6, 3);
+        assert!(u16_multiplicities(&spec[3..4], &[&hi]).is_ok());
+        assert!(u16_multiplicities(&spec[3..5], &[&hi, &hi]).is_err());
+        bad.r1_delta_norm_proof.delta_limb_commit =
+            commit_multilinear_tables(&[lo, hi], &params, domain).unwrap().0;
+        assert!(verify_bitagent_flow(&bad, &rehash_card(&bad, &card)).is_err());
+        let mut missing_cap = bundle.clone();
+        missing_cap.r1_delta_norm_proof.static_ranges.fractions.remove(4);
+        assert!(verify_bitagent_flow(&missing_cap, &rehash_card(&missing_cap, &card)).is_err());
+        let mut wrong_shape = bundle.clone();
+        wrong_shape.static_commit.table_vars[STATIC_MULT] -= 1;
+        assert!(verify_bitagent_flow(&wrong_shape, &rehash_card(&wrong_shape, &card)).is_err());
+        let mut encoded = postcard::to_allocvec(&bundle).unwrap();
+        verify_bitagent_bytes(&encoded, &card).unwrap();
+        encoded.push(0);
+        assert!(verify_bitagent_bytes(&encoded, &card).is_err());
     }
 }

@@ -1,0 +1,38 @@
+{
+  "scope": "exhaustive finite development family, no trained models",
+  "inputs_per_world": 16,
+  "counts": {
+    "count_errors": 1024,
+    "selection_errors": 0,
+    "abstentions": 2048,
+    "selected_0": 512,
+    "selected_1": 512,
+    "fixed_index_net_flips": 0,
+    "operators_and_readers": 3072,
+    "selected_flips": 8192,
+    "paired_sham_flips": 0
+  },
+  "score_by_flip_count": [
+    {
+      "score": 0,
+      "flips": 0,
+      "candidates": 4096
+    },
+    {
+      "score": 1,
+      "flips": 0,
+      "candidates": 1024
+    },
+    {
+      "score": 3,
+      "flips": 8,
+      "candidates": 1024
+    }
+  ],
+  "sha256": {
+    "rule.json": "e2f20f925551d1052f0ce23a68df3aba0175355a2d7f3c195311f35ef6142dc2",
+    "rule.py": "c10ed13b2633f7f1250cda836aba03a7642b73895c7f10e4520e89bb47af8641",
+    "exhaustive.py": "0e47bbaa24e035fa4d14c70cbe1d352d7549f348a77770d669357095636b225c",
+    "replay.py": "8aee9a60a14e6ec6eebac3cf05dc8f3c21d98e86db5864c4e041557af6562f37"
+  }
+}

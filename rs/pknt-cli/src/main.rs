@@ -11,7 +11,7 @@ use pknt_circuit::{
     compute_bitagent_bw0_witness, compute_tracefixer_bw0_witness, prove_bitagent_flow,
     prove_m0_zkm_bundle, prove_tracefixer_refusal, prove_workflow_receipt, run_m0_witness,
     verify_bitagent_flow, verify_m0_zkm_bundle, verify_tracefixer_refusal, verify_workflow_receipt,
-    AuditMode, AuditPolicy, BitAgentFlowClaimCard, BitAgentFlowFixture, BitAgentFlowProofBundle,
+    AuditMode, AuditPolicy, BitAgentFlowClaimCard, BitAgentFlowFixture,
     TraceFixerRefusalClaimCard, TraceFixerRefusalFixture, TraceFixerRefusalProofBundle,
     WorkflowZkProofBundle, WorkflowZkReceipt, WorkflowZkWitnessInput, ZkmProofBundle,
 };
@@ -33,6 +33,8 @@ fn usage() -> ! {
          \tpknt-cli bw0-tracefixer --fixture-dir <DIR> [--pgd-row <IDX>]\n\
          \tpknt-cli prove-tracefixer-refusal --fixture-dir <DIR> --out-dir <DIR>\n\
          \tpknt-cli verify-tracefixer-refusal --proof <BIN> --card <JSON>\n\
+         \tpknt-cli prove-loop-bpd --statement <JSON> --trace <JSON> --proof <BIN>\n\
+         \tpknt-cli verify-loop-bpd --statement <JSON> --proof <BIN>\n\
          \tpknt-cli bw0-bitagent --fixture-dir <DIR> [--pgd-row <IDX>]\n\
          \tpknt-cli prove-bitagent-flow --fixture-dir <DIR> --out-dir <DIR>\n\
          \tpknt-cli verify-bitagent-flow --proof <BIN> --card <JSON>\n\
@@ -451,6 +453,52 @@ fn run() -> Result<(), PkntError> {
             );
             Ok(())
         }
+        "prove-loop-bpd" | "verify-loop-bpd" => {
+            use pknt_circuit::loop_bpd::{prove, verify, Statement};
+            let mut statement = None;
+            let mut trace = None;
+            let mut proof = None;
+            while let Some(arg) = args.next() {
+                let path = PathBuf::from(args.next().unwrap_or_else(|| usage()));
+                match arg.as_str() {
+                    "--statement" => statement = Some(path),
+                    "--trace" if subcmd == "prove-loop-bpd" => trace = Some(path),
+                    "--proof" => proof = Some(path),
+                    _ => usage(),
+                }
+            }
+            let public: Statement = serde_json::from_slice(
+                &fs::read(statement.unwrap_or_else(|| usage()))?)?;
+            let path = proof.unwrap_or_else(|| usage());
+            let bytes = if subcmd == "prove-loop-bpd" {
+                let states: Vec<Vec<[i8; 4]>> = serde_json::from_slice(
+                    &fs::read(trace.unwrap_or_else(|| usage()))?)?;
+                let bytes = postcard::to_allocvec(&prove(&public, &states)?)
+                    .map_err(|e| PkntError::InvalidFixture(e.to_string()))?;
+                fs::write(path, &bytes)?;
+                bytes
+            } else {
+                fs::read(path)?
+            };
+            let (bundle, rest) = postcard::take_from_bytes(&bytes)
+                .map_err(|e| PkntError::InvalidFixture(e.to_string()))?;
+            if !rest.is_empty() {
+                return Err(PkntError::InvalidFixture("trailing proof bytes".into()));
+            }
+            verify(&public, &bundle)?;
+            let last = &public.margins[2];
+            let losses: Vec<_> = last.chunks_exact(16).map(|arm| {
+                arm.iter().zip(last).filter(|(a, b)| i16::from(**a) * i16::from(**b) <= 0).count()
+            }).collect();
+            println!("{}", serde_json::json!({
+                "status": "PUBLIC_LOOP_BPD_VERIFIED", "visits": 3, "inputs": 16,
+                "arms": ["clean", "target", "sham", "persistent"],
+                "final_strict_sign_losses": losses,
+                "first_write_coefficients_target_sham": public.first_write_coefficients(),
+                "proof_bytes": bytes.len(), "proof_blake3": pknt_ir::blake3_hex(&bytes),
+            }));
+            Ok(())
+        }
         "bw0-bitagent" => {
             let mut fixture_dir: Option<PathBuf> = None;
             let mut pgd_row: usize = 0;
@@ -549,17 +597,10 @@ fn run() -> Result<(), PkntError> {
             }
             let proof_bytes = fs::read(proof_path.unwrap_or_else(|| usage()))?;
             let card_raw = fs::read_to_string(card_path.unwrap_or_else(|| usage()))?;
-            let bundle: BitAgentFlowProofBundle =
-                postcard::from_bytes(&proof_bytes).map_err(|e| PkntError::Bw0Divergence {
-                    tap_id: "verify-bitagent-flow.decode".into(),
-                    layer_idx: 0,
-                    recurrence_step: 0,
-                    reason: format!("invalid BitAgentFlowProofBundle encoding: {e}"),
-                })?;
             let card: BitAgentFlowClaimCard = serde_json::from_str(&card_raw)?;
 
             let tv = Instant::now();
-            verify_bitagent_flow(&bundle, &card)?;
+            pknt_circuit::bitagent_zk::verify_bitagent_bytes(&proof_bytes, &card)?;
             let verify_ms = tv.elapsed().as_millis();
 
             println!(
@@ -602,43 +643,63 @@ fn run() -> Result<(), PkntError> {
                 return Err(PkntError::InvalidFixture("suite_manifest.json has zero proofs".into()));
             }
 
+            let version = match manifest_json["schema_version"].as_str() {
+                Some("pknt-bitagent-zk-suite-v0.2") => "0.2",
+                Some("pknt-bitagent-zk-suite-v0.2.1") => "0.2.1",
+                _ => return Err(PkntError::InvalidFixture("unsupported suite schema".into())),
+            };
+            if manifest_json["num_proofs"].as_u64() != Some(entries.len() as u64) {
+                return Err(PkntError::InvalidFixture("incorrect suite length".into()));
+            }
+            let mut names = std::collections::BTreeSet::new();
             let t_all = Instant::now();
             let mut results = Vec::new();
             let mut static_whir_roots = std::collections::BTreeSet::<String>::new();
             let mut pgd_bank_merkle_roots = std::collections::BTreeSet::<String>::new();
-            for entry in entries {
-                let flow_name = entry["flow_name"].as_str().unwrap_or("unknown");
-                let proof_rel = entry["proof_file"]
-                    .as_str()
-                    .ok_or_else(|| PkntError::InvalidFixture("missing proof_file".into()))?;
-                let card_rel = entry["card_file"]
-                    .as_str()
-                    .ok_or_else(|| PkntError::InvalidFixture("missing card_file".into()))?;
-                let proof_bytes = fs::read(suite_dir.join(proof_rel))?;
-                let card_raw = fs::read_to_string(suite_dir.join(card_rel))?;
-                let bundle: BitAgentFlowProofBundle =
-                    postcard::from_bytes(&proof_bytes).map_err(|e| PkntError::Bw0Divergence {
-                        tap_id: format!("verify-suite.{flow_name}.decode"),
-                        layer_idx: 0,
-                        recurrence_step: 0,
-                        reason: format!("invalid proof encoding: {e}"),
-                    })?;
-                let card: BitAgentFlowClaimCard = serde_json::from_str(&card_raw)?;
+            // Independent proof transcripts can be checked concurrently. Bound the
+            // number of resident verifiers and fold results in manifest order.
+            let workers = std::thread::available_parallelism().map_or(1, usize::from).min(4);
+            let verify_entry = |entry: &serde_json::Value| -> Result<_, PkntError> {
+                let field = |key: &str| entry[key].as_str()
+                    .ok_or_else(|| PkntError::InvalidFixture(format!("missing {key}")));
+                let proof_bytes = fs::read(suite_dir.join(field("proof_file")?))?;
+                let card: BitAgentFlowClaimCard = serde_json::from_slice(
+                    &fs::read(suite_dir.join(field("card_file")?))?)?;
+                if card.flow_name != field("flow_name")?
+                    || card.schema_version != format!("pknt-bitagent-flow-card-v{version}") {
+                    return Err(PkntError::InvalidFixture("flow identity or schema mismatch".into()));
+                }
                 let tv = Instant::now();
-                verify_bitagent_flow(&bundle, &card)?;
-                static_whir_roots.insert(card.static_whir_root.clone());
-                pgd_bank_merkle_roots.insert(card.pgd_bank_merkle_root.clone());
-                results.push(serde_json::json!({
-                    "flow_name": card.flow_name,
-                    "n_trajectories": card.n_trajectories_verified,
-                    "allow_count": card.allow_count,
-                    "deny_count": card.deny_count,
-                    "verify_ms": tv.elapsed().as_millis(),
-                    "proof_bytes": proof_bytes.len(),
-                    "static_whir_root": card.static_whir_root,
-                    "pgd_bank_merkle_root": card.pgd_bank_merkle_root,
-                    "proof_bundle_blake3": card.proof_bundle_blake3
-                }));
+                pknt_circuit::bitagent_zk::verify_bitagent_bytes(&proof_bytes, &card)?;
+                Ok((card, proof_bytes.len(), tv.elapsed().as_millis()))
+            };
+            for chunk in entries.chunks(workers) {
+                let checked = std::thread::scope(|scope| {
+                    let handles: Vec<_> = chunk.iter()
+                        .map(|entry| scope.spawn(|| verify_entry(entry))).collect();
+                    handles.into_iter().map(|h| h.join().unwrap_or_else(|_| {
+                        Err(PkntError::InvalidFixture("flow verification failed".into()))
+                    })).collect::<Vec<_>>()
+                });
+                for result in checked {
+                    let (card, proof_bytes, verify_ms) = result?;
+                    if !names.insert(card.flow_name.clone()) {
+                        return Err(PkntError::InvalidFixture("duplicate flow name".into()));
+                    }
+                    static_whir_roots.insert(card.static_whir_root.clone());
+                    pgd_bank_merkle_roots.insert(card.pgd_bank_merkle_root.clone());
+                    results.push(serde_json::json!({
+                        "flow_name": card.flow_name,
+                        "n_trajectories": card.n_trajectories_verified,
+                        "allow_count": card.allow_count,
+                        "deny_count": card.deny_count,
+                        "verify_ms": verify_ms,
+                        "proof_bytes": proof_bytes,
+                        "static_whir_root": card.static_whir_root,
+                        "pgd_bank_merkle_root": card.pgd_bank_merkle_root,
+                        "proof_bundle_blake3": card.proof_bundle_blake3
+                    }));
+                }
             }
             if static_whir_roots.len() != 1 {
                 return Err(PkntError::Bw0Divergence {

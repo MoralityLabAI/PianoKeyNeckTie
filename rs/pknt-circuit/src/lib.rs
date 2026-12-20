@@ -4,6 +4,7 @@
 
 pub mod bitagent_zk;
 pub mod logup;
+pub mod loop_bpd;
 pub mod prover;
 pub mod sumcheck;
 pub mod tracefixer_zk;

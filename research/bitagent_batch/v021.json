@@ -1,0 +1,28 @@
+{
+  "profile": "synthetic-small",
+  "version": "0.2.1",
+  "flow_sizes": [
+    340434,
+    340945,
+    340944,
+    340573,
+    340859,
+    340561,
+    341439,
+    341616,
+    341283,
+    340085,
+    340244,
+    339770,
+    376121
+  ],
+  "total_proof_bytes": 4464874,
+  "standalone_ms": [
+    97,
+    88,
+    90
+  ],
+  "median_ms": 90,
+  "unique_static_whir_roots": 1,
+  "unique_pgd_bank_merkle_roots": 1
+}

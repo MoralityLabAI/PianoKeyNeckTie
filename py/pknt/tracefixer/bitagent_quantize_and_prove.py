@@ -366,7 +366,10 @@ def build_and_prove_bitagent_suite(
             check=True,
         )
         pr = json.loads(proc_prove.stdout)
-        assert pr["status"] == "BITAGENT_FLOW_ZKM_PROVED_AND_VERIFIED"
+        if pr["status"] != "BITAGENT_FLOW_ZKM_PROVED_AND_VERIFIED" or (
+            pr["schema_version"] != "pknt-bitagent-flow-card-v0.2.1"
+        ):
+            raise ValueError("Expected a verified v0.2.1 BitAgent flow")
         print(
             f"  [{flow_idx:2d}/13] {flow_name:34s} N={pr['n_trajectories_verified']:3d} "
             f"(A={pr['allow_count']}/D={pr['deny_count']}) "
@@ -406,7 +409,7 @@ def build_and_prove_bitagent_suite(
     assert len(shared_pgd_roots) == 1, f"Expected 1 shared pgd_bank_merkle_root, got {shared_pgd_roots}"
 
     suite_manifest = {
-        "schema_version": "pknt-bitagent-zk-suite-v0.2",
+        "schema_version": "pknt-bitagent-zk-suite-v0.2.1",
         "model_id": r02["model"]["model_id"],
         "architecture": r02["model"]["architecture"],
         "is_looped": False,
@@ -455,7 +458,7 @@ def build_and_prove_bitagent_suite(
 
     bw0_receipt = {
         "stage": "08_quantgate_bridge_bw0_suite",
-        "schema_version": "pknt-bitagent-zk-suite-v0.2",
+        "schema_version": "pknt-bitagent-zk-suite-v0.2.1",
         "all_flows_bw0_parity": "EXACT_BITWISE_ZERO_MATCH",
         "num_flows_verified": len(bw0_records),
         "norm_shift_s": 16,

@@ -1,0 +1,52 @@
+{
+  "all_ones": {
+    "clean": [
+      2,
+      2,
+      2
+    ],
+    "edited": [
+      2,
+      3,
+      -1
+    ],
+    "control": [
+      2,
+      2,
+      3
+    ],
+    "persistent": [
+      2,
+      3,
+      0
+    ]
+  },
+  "arms": [
+    "clean",
+    "edited",
+    "control",
+    "persistent"
+  ],
+  "state_diff_max": 0,
+  "margin_diff_max": 0,
+  "final_losses": [
+    0,
+    8,
+    0,
+    16
+  ],
+  "state_scalars": 768,
+  "margin_scalars": 192,
+  "n_trained_models": 0,
+  "cpu_torch": "2.9.1+cpu",
+  "python": "3.12.14",
+  "bpd_components_sha256": "388cb539cccb87ae65d56e5fbae175d6aee138df24d1bab43cde755156b748a5",
+  "sha256": {
+    "statement.json": "3223d9a77eee316a3c5577f34b911a6f3fdfe80075703cf78259c2ef305432b9",
+    "trace.json": "09a9199e555e44be7ad4b75023c513a36213fd50767dfe04b0d73b7ff3ac8d70",
+    "pilot.json": "a96befbba7a0aaa571947b14e1e58ff56183bc8c290307c67e7b5cea2740958c",
+    "proposal.json": "eca115e9c4d9a569a165aa0425f7e20ffa755838e43db8ccbd097bec2341b9f2",
+    "PROTOCOL.md": "e7ec439fa58ce23648ebea03b04b1c8cd12dea57a7aa9f6e38d54bb84c870475",
+    "replay.py": "8aee9a60a14e6ec6eebac3cf05dc8f3c21d98e86db5864c4e041557af6562f37"
+  }
+}

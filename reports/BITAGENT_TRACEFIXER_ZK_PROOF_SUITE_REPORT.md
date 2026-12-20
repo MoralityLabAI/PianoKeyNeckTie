@@ -1,4 +1,85 @@
-# Zero-Knowledge Proof Suite for All 12 TraceFixer BitAgent Flows (`v0.2`)
+# BitAgent proof suite and looped-layer experiments
+
+## CPU verification and compression trial
+
+The 13 published v0.2 proofs still verify with **one static root and one PGD bank root**.
+On this four-CPU host, checking those same files with up to four workers cut
+median verification time from **3,006 ms to 1,455 ms**. This measures only
+the verifier change. The published suite occupies 32,947,405 bytes including
+the cards, manifest and receipts. The original report recorded 5,453 ms on
+its own host.
+
+**The real v0.2.1 release gate is open.** This checkout includes the v0.2
+proofs and receipts but lacks the private per-flow witnesses and TraceFixer
+run cache. The table reports proof binaries alone. Every row passed the
+shared static and PGD root checks. Verification times are medians of three
+standalone calls. The public measurements started from
+[6cb620d](https://github.com/MoralityLabAI/PianoKeyNeckTie/commit/6cb620dad0c0dd9f7367fed826bc3c922238cd5d),
+which includes 9004649.
+
+| Inputs | Verifier | Proofs | Proof bytes | Median ms |
+| --- | --- | ---: | ---: | ---: |
+| [Published v0.2](../research/bitagent_batch/legacy.json) | Original | 13 | 32,859,343 | 3,006 |
+| [Same files](../research/bitagent_batch/legacy.json) | Bounded parallel | 13 | 32,859,343 | 1,455 |
+| [Generated small](../research/bitagent_batch/v02.json) | Original v0.2 | 13 | 26,245,214 | 487 |
+| [Generated small](../research/bitagent_batch/v021.json) | Batched v0.2.1, serial | 13 | 4,464,874 | 90 |
+| [Generated small](../research/bitagent_batch/v021_parallel.json) | Batched v0.2.1, parallel | 13 | 4,462,186 | 44 |
+| [Generated Qwen dimensions](../research/bitagent_batch/full_shape.json) | Batched v0.2.1, serial | 2 | 1,286,694 | 703 |
+
+Batching reduced small-fixture proof bytes by **83.0%**. Fresh proofs
+can differ in length. The Qwen-shaped 72-row and 864-row proofs were
+616,662 and 670,032 bytes. Generated tensors have simplified structure.
+No result here establishes a 12 MB or 2,500 ms bound for the complete
+v0.2.1 BitAgent suite. [Benchmark commands and gate inputs](../research/bitagent_batch/README.md)
+are available for replay.
+
+### Range audit and change to the opening schedule
+
+The existing v0.2 verifier already checked the narrow tables for the
+4-bit and 8-bit upper limbs. The new [batch](../rs/pknt-circuit/src/logup/batch.rs)
+checks each upper limb twice in the same u16 table. The second query adds
+65,520 for Delta or 65,280 for either Gram error. The two memberships imply
+a maximum of 15 or 255 respectively. Both open the original column.
+At `s_norm = 16`, the projection remainder has 32 bits, so its upper limb
+uses the full u16 domain. Tamper case 12 exercises a single upper limb of
+1,000. Ordinary u16 membership accepts the value, the cap rejects it and the
+flow verifier rejects the altered commitment and the omitted cap check.
+
+The [fixed query plans](../rs/pknt-circuit/src/bitagent_zk.rs) contain
+11 static and 9 dynamic queries. Each phase commits one histogram alongside
+the outer columns before sampling ζ, then commits all inverses in one stack.
+Each fraction has a linear sumcheck and an inverse check. The table sum
+must equal the combined query sum. The histogram opens with the existing
+outer proof and all inverses open together in one additional WHIR proof.
+This differs from the requested single joint opening across both commitments.
+The verifier derives 22 grinding bits for large inverse stacks to meet the
+Plonky3 0.8 Johnson profile at the tested size. The outer profile keeps 20.
+The proof, card and suite use v0.2.1. Private fixture layout stays at v0.2.
+
+### Looped-layer result and Qwen boundary
+
+The separate [BPD experiment](../research/loop_bpd/README.md) links three
+visits to one tied operator. A first-visit deletion with zero immediate
+margin effect reversed 8 of 16 final signs. The equal-dose comparison
+reversed zero. The public 20,018-byte proof binds the constructed example.
+The rule proposed by Inkling 2 Mini chose the correct write or abstained on
+all 3,072 finite settings but underestimated every positive flip count.
+There is no claim of witness hiding, pretrained-model causality or statistical
+transfer. The published Qwen checkpoint is non-looped.
+
+The [v0.3 feasibility runner](../py/pknt/tracefixer/qwen3_stage0.py)
+separates the int16 repair from the unclipped int8 base. A Python reference
+implements the decision-token suffix through the final RMSNorm for both
+paths. Small CPU checks include a randomly initialized Qwen3 capture.
+The scheduled GPU run on all 864 examples remains outstanding. The private
+cache, local checkpoint and `vramorama` GPU allocation were unavailable.
+There are no measured v0.3 I2b values, verdict counts or suffix proofs.
+Neither Hole 1 nor Hole 5 is closed by this trial.
+
+---
+
+## Historical v0.2 report
+
 
 ## Executive Summary
 

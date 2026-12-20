@@ -1,0 +1,34 @@
+{
+  "model": "thinkingmachines/Inkling-2-Mini:peft:65536:free",
+  "prompt_sha256": "f39bed5ce92d00442a2f521957ad9afc624f283f2da1964b4030cfcdc578fecd",
+  "response_sha256": "838fe6b59f5e5fb4e816de6a4ebb4cff7d701d2345f1585ec244b6190297ffb2",
+  "usage": {
+    "prompt_tokens": 271,
+    "completion_tokens": 4087
+  },
+  "candidate": {
+    "target": 0,
+    "sham": 1,
+    "w": [
+      0,
+      3,
+      -1,
+      0
+    ],
+    "clean": [
+      2,
+      2,
+      2
+    ],
+    "edited": [
+      2,
+      3,
+      -1
+    ],
+    "control": [
+      2,
+      2,
+      3
+    ]
+  }
+}

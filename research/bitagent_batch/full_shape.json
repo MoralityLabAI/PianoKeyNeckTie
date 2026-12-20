@@ -1,0 +1,17 @@
+{
+  "profile": "synthetic-full-shape",
+  "version": "0.2.1",
+  "flow_sizes": [
+    616662,
+    670032
+  ],
+  "total_proof_bytes": 1286694,
+  "standalone_ms": [
+    1113,
+    703,
+    683
+  ],
+  "median_ms": 703,
+  "unique_static_whir_roots": 1,
+  "unique_pgd_bank_merkle_roots": 1
+}

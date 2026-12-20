@@ -1,0 +1,28 @@
+{
+  "original": {
+    "standalone_ms": [
+      2727,
+      3006,
+      3026
+    ],
+    "median_ms": 3006,
+    "total_proof_bytes": 32859343,
+    "unique_static_whir_roots": 1,
+    "unique_pgd_bank_merkle_roots": 1,
+    "shared_static_whir_root": "0x801778b560a80376f0093a05d42031d986468e549d30ba68494706015ea2fe99",
+    "shared_pgd_bank_merkle_root": "0x62bb2e16c13ee84fafc17c73424d3309fc9c22341488abf85aac507722480bb7"
+  },
+  "updated": {
+    "standalone_ms": [
+      1683,
+      1455,
+      1420
+    ],
+    "median_ms": 1455,
+    "total_proof_bytes": 32859343,
+    "unique_static_whir_roots": 1,
+    "unique_pgd_bank_merkle_roots": 1,
+    "shared_static_whir_root": "0x801778b560a80376f0093a05d42031d986468e549d30ba68494706015ea2fe99",
+    "shared_pgd_bank_merkle_root": "0x62bb2e16c13ee84fafc17c73424d3309fc9c22341488abf85aac507722480bb7"
+  }
+}

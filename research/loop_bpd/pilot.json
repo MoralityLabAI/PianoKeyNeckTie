@@ -1,0 +1,466 @@
+{
+  "schema_version": 1,
+  "experiment_id": "pknt-rotation-index-transfer",
+  "independent_unit": "generated signed permutation and reader seed",
+  "alpha": "0.05",
+  "scientific_min_effect": "0.25",
+  "target_effect": "0.5",
+  "measurement_resolution": "1/16",
+  "sham_quantile": "0.95",
+  "sham_confidence": "0.95",
+  "planned_comparisons": 1,
+  "confirm_units_planned": 64,
+  "pilot_from_development_only": true,
+  "heldout_sealed": false,
+  "units_independent": true,
+  "pilot": [
+    {
+      "unit_id": "43000",
+      "paired_effect": "0/16",
+      "sham_effects": [
+        "0/16"
+      ]
+    },
+    {
+      "unit_id": "43001",
+      "paired_effect": "0/16",
+      "sham_effects": [
+        "0/16"
+      ]
+    },
+    {
+      "unit_id": "43002",
+      "paired_effect": "8/16",
+      "sham_effects": [
+        "0/16"
+      ]
+    },
+    {
+      "unit_id": "43003",
+      "paired_effect": "0/16",
+      "sham_effects": [
+        "0/16"
+      ]
+    },
+    {
+      "unit_id": "43004",
+      "paired_effect": "0/16",
+      "sham_effects": [
+        "0/16"
+      ]
+    },
+    {
+      "unit_id": "43005",
+      "paired_effect": "0/16",
+      "sham_effects": [
+        "0/16"
+      ]
+    },
+    {
+      "unit_id": "43006",
+      "paired_effect": "-8/16",
+      "sham_effects": [
+        "8/16"
+      ]
+    },
+    {
+      "unit_id": "43007",
+      "paired_effect": "-8/16",
+      "sham_effects": [
+        "8/16"
+      ]
+    },
+    {
+      "unit_id": "43008",
+      "paired_effect": "8/16",
+      "sham_effects": [
+        "0/16"
+      ]
+    },
+    {
+      "unit_id": "43009",
+      "paired_effect": "0/16",
+      "sham_effects": [
+        "0/16"
+      ]
+    },
+    {
+      "unit_id": "43010",
+      "paired_effect": "0/16",
+      "sham_effects": [
+        "0/16"
+      ]
+    },
+    {
+      "unit_id": "43011",
+      "paired_effect": "8/16",
+      "sham_effects": [
+        "0/16"
+      ]
+    },
+    {
+      "unit_id": "43012",
+      "paired_effect": "8/16",
+      "sham_effects": [
+        "0/16"
+      ]
+    },
+    {
+      "unit_id": "43013",
+      "paired_effect": "0/16",
+      "sham_effects": [
+        "0/16"
+      ]
+    },
+    {
+      "unit_id": "43014",
+      "paired_effect": "-8/16",
+      "sham_effects": [
+        "8/16"
+      ]
+    },
+    {
+      "unit_id": "43015",
+      "paired_effect": "8/16",
+      "sham_effects": [
+        "0/16"
+      ]
+    },
+    {
+      "unit_id": "43016",
+      "paired_effect": "0/16",
+      "sham_effects": [
+        "0/16"
+      ]
+    },
+    {
+      "unit_id": "43017",
+      "paired_effect": "0/16",
+      "sham_effects": [
+        "0/16"
+      ]
+    },
+    {
+      "unit_id": "43018",
+      "paired_effect": "0/16",
+      "sham_effects": [
+        "0/16"
+      ]
+    },
+    {
+      "unit_id": "43019",
+      "paired_effect": "8/16",
+      "sham_effects": [
+        "0/16"
+      ]
+    },
+    {
+      "unit_id": "43020",
+      "paired_effect": "0/16",
+      "sham_effects": [
+        "0/16"
+      ]
+    },
+    {
+      "unit_id": "43021",
+      "paired_effect": "0/16",
+      "sham_effects": [
+        "0/16"
+      ]
+    },
+    {
+      "unit_id": "43022",
+      "paired_effect": "8/16",
+      "sham_effects": [
+        "0/16"
+      ]
+    },
+    {
+      "unit_id": "43023",
+      "paired_effect": "0/16",
+      "sham_effects": [
+        "0/16"
+      ]
+    },
+    {
+      "unit_id": "43024",
+      "paired_effect": "-8/16",
+      "sham_effects": [
+        "8/16"
+      ]
+    },
+    {
+      "unit_id": "43025",
+      "paired_effect": "0/16",
+      "sham_effects": [
+        "0/16"
+      ]
+    },
+    {
+      "unit_id": "43026",
+      "paired_effect": "8/16",
+      "sham_effects": [
+        "0/16"
+      ]
+    },
+    {
+      "unit_id": "43027",
+      "paired_effect": "0/16",
+      "sham_effects": [
+        "0/16"
+      ]
+    },
+    {
+      "unit_id": "43028",
+      "paired_effect": "-8/16",
+      "sham_effects": [
+        "8/16"
+      ]
+    },
+    {
+      "unit_id": "43029",
+      "paired_effect": "0/16",
+      "sham_effects": [
+        "0/16"
+      ]
+    },
+    {
+      "unit_id": "43030",
+      "paired_effect": "0/16",
+      "sham_effects": [
+        "0/16"
+      ]
+    },
+    {
+      "unit_id": "43031",
+      "paired_effect": "0/16",
+      "sham_effects": [
+        "0/16"
+      ]
+    },
+    {
+      "unit_id": "43032",
+      "paired_effect": "0/16",
+      "sham_effects": [
+        "0/16"
+      ]
+    },
+    {
+      "unit_id": "43033",
+      "paired_effect": "0/16",
+      "sham_effects": [
+        "0/16"
+      ]
+    },
+    {
+      "unit_id": "43034",
+      "paired_effect": "8/16",
+      "sham_effects": [
+        "0/16"
+      ]
+    },
+    {
+      "unit_id": "43035",
+      "paired_effect": "8/16",
+      "sham_effects": [
+        "0/16"
+      ]
+    },
+    {
+      "unit_id": "43036",
+      "paired_effect": "0/16",
+      "sham_effects": [
+        "0/16"
+      ]
+    },
+    {
+      "unit_id": "43037",
+      "paired_effect": "0/16",
+      "sham_effects": [
+        "0/16"
+      ]
+    },
+    {
+      "unit_id": "43038",
+      "paired_effect": "0/16",
+      "sham_effects": [
+        "0/16"
+      ]
+    },
+    {
+      "unit_id": "43039",
+      "paired_effect": "-8/16",
+      "sham_effects": [
+        "8/16"
+      ]
+    },
+    {
+      "unit_id": "43040",
+      "paired_effect": "8/16",
+      "sham_effects": [
+        "0/16"
+      ]
+    },
+    {
+      "unit_id": "43041",
+      "paired_effect": "8/16",
+      "sham_effects": [
+        "0/16"
+      ]
+    },
+    {
+      "unit_id": "43042",
+      "paired_effect": "0/16",
+      "sham_effects": [
+        "0/16"
+      ]
+    },
+    {
+      "unit_id": "43043",
+      "paired_effect": "-8/16",
+      "sham_effects": [
+        "8/16"
+      ]
+    },
+    {
+      "unit_id": "43044",
+      "paired_effect": "8/16",
+      "sham_effects": [
+        "0/16"
+      ]
+    },
+    {
+      "unit_id": "43045",
+      "paired_effect": "0/16",
+      "sham_effects": [
+        "0/16"
+      ]
+    },
+    {
+      "unit_id": "43046",
+      "paired_effect": "-8/16",
+      "sham_effects": [
+        "8/16"
+      ]
+    },
+    {
+      "unit_id": "43047",
+      "paired_effect": "0/16",
+      "sham_effects": [
+        "0/16"
+      ]
+    },
+    {
+      "unit_id": "43048",
+      "paired_effect": "0/16",
+      "sham_effects": [
+        "0/16"
+      ]
+    },
+    {
+      "unit_id": "43049",
+      "paired_effect": "0/16",
+      "sham_effects": [
+        "0/16"
+      ]
+    },
+    {
+      "unit_id": "43050",
+      "paired_effect": "0/16",
+      "sham_effects": [
+        "0/16"
+      ]
+    },
+    {
+      "unit_id": "43051",
+      "paired_effect": "0/16",
+      "sham_effects": [
+        "0/16"
+      ]
+    },
+    {
+      "unit_id": "43052",
+      "paired_effect": "0/16",
+      "sham_effects": [
+        "0/16"
+      ]
+    },
+    {
+      "unit_id": "43053",
+      "paired_effect": "0/16",
+      "sham_effects": [
+        "0/16"
+      ]
+    },
+    {
+      "unit_id": "43054",
+      "paired_effect": "0/16",
+      "sham_effects": [
+        "0/16"
+      ]
+    },
+    {
+      "unit_id": "43055",
+      "paired_effect": "8/16",
+      "sham_effects": [
+        "0/16"
+      ]
+    },
+    {
+      "unit_id": "43056",
+      "paired_effect": "0/16",
+      "sham_effects": [
+        "0/16"
+      ]
+    },
+    {
+      "unit_id": "43057",
+      "paired_effect": "0/16",
+      "sham_effects": [
+        "0/16"
+      ]
+    },
+    {
+      "unit_id": "43058",
+      "paired_effect": "-8/16",
+      "sham_effects": [
+        "8/16"
+      ]
+    },
+    {
+      "unit_id": "43059",
+      "paired_effect": "8/16",
+      "sham_effects": [
+        "0/16"
+      ]
+    },
+    {
+      "unit_id": "43060",
+      "paired_effect": "0/16",
+      "sham_effects": [
+        "0/16"
+      ]
+    },
+    {
+      "unit_id": "43061",
+      "paired_effect": "0/16",
+      "sham_effects": [
+        "0/16"
+      ]
+    },
+    {
+      "unit_id": "43062",
+      "paired_effect": "0/16",
+      "sham_effects": [
+        "0/16"
+      ]
+    },
+    {
+      "unit_id": "43063",
+      "paired_effect": "0/16",
+      "sham_effects": [
+        "0/16"
+      ]
+    }
+  ]
+}
