@@ -1,0 +1,34 @@
+{
+  "arms": [
+    "clean",
+    "target",
+    "sham",
+    "persistent"
+  ],
+  "context_blake3": "0x5c89cd166c87a992deb3c9bf84b1e15d607b614b0f87a83099939098b6134a90",
+  "final_strict_sign_losses": [
+    0,
+    8,
+    0,
+    16
+  ],
+  "first_write_coefficients_target_sham": [
+    [
+      0,
+      0
+    ],
+    [
+      -1,
+      0
+    ],
+    [
+      3,
+      -1
+    ]
+  ],
+  "inputs": 16,
+  "proof_blake3": "0xb0269333f8c19aad0c23ad6b937c0914db411bf730f3029ec24af168d77a839c",
+  "proof_bytes": 20060,
+  "status": "PUBLIC_LOOP_BPD_VERIFIED",
+  "visits": 3
+}

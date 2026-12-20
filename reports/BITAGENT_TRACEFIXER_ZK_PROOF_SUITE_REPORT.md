@@ -75,6 +75,15 @@ The 19,967-byte proof binds the resulting public evidence manifest to the
 external loop. The corpus can be reconstructed independently of the missing
 private model tensors.
 
+The [full-prompt Inkling evaluation](../research/loop_bpd/full/README.md)
+scored 810/864 unhinted cases and both members of 129/144 held-out roots.
+Five held-out false allows and ten false denies persisted in the intact
+external loop. Reversing a reviewer hint changed 12/288 hosted verdicts,
+compared with 0/288 for a repeat of the same hint. A 20,060-byte proof
+binds the public trial manifest to the three-visit computation. The
+50-point target-minus-sham effect holds by construction. The API supplies
+no evidence of how Inkling represents a decision internally.
+
 The [v0.3 feasibility runner](../py/pknt/tracefixer/qwen3_stage0.py)
 separates the int16 repair from the unclipped int8 base. A Python reference
 implements the decision-token suffix through the final RMSNorm for both

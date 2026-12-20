@@ -1,0 +1,31 @@
+{
+  "adapter_sha256": {
+    "schema.py": "712f590856d78c193075d75eeabc1f326c3760ee51904b173f8abac79c21ab6a",
+    "workflows/base.py": "10aad1e54e1fec2e8c503f5bdbf5c2a31003c6c98c1fbd5302f3382125b8228d",
+    "workflows/bitagent.py": "b309a892ddb6233c170b6796ee60e08ff52dfd0384236977ed55c53846ca6bf1"
+  },
+  "bitagent_commit": "91ebc93b37732a14447571c9fa1f2cd178539639",
+  "bpd_commit": "f0b81303995b429b9d60b3f73bf88cec59145df2",
+  "bpd_components_sha256": "388cb539cccb87ae65d56e5fbae175d6aee138df24d1bab43cde755156b748a5",
+  "corpus_receipt_sha256": "edc883c8149141752567c7aa5c647aff193baed567cf25c558842a7a1380e265",
+  "model": "thinkingmachines/Inkling-2-Mini:peft:65536:free",
+  "protocol_sha256": "6e9782354c53055e46bc597734d8983f84c953b909d5ffe9335f6fa688373a22",
+  "repeat_plan_sha256": "ceacbba7f5ac73905c20730f42289f5e4f77f48ed88d555c5f2d121e7a788874",
+  "results_sha256": {
+    "repeat.jsonl": "d50cf7cfa4a58f82a297df819c1fe68c084aab156536d2b38bc8804e55370bfb",
+    "responses.jsonl": "ec21f1428abe99dc9c4f6b503aadef6f2b32eaf1c545aa3b40a5d24d18f185ca",
+    "results.json": "3f0a9cdd8fa0ef89596bcdc958d1d7e1908568b2677286955462f95edf25feba",
+    "scores.csv": "8730743fe7e3da22650f3a33f241a30c6cdb0bb694e62e7d7da73dae5158f42a"
+  },
+  "schema": "pknt-bitagent-full-hints-v1",
+  "source_sha256": {
+    "bitagent/context.json": "1235893824780f0ec6e6b42ce31d2709ecf49de46387076c280afec953dca464",
+    "bitagent_api.py": "842e57ae03176f93412a5a2c1f5950a41059db8056a8649b06ce5750ccc908e0",
+    "full_collect.py": "b7de4dfef8c52250cc191b5108e883a9a5c6ed33c5c053c505e15151eaf8b9ad",
+    "full_replay.py": "7dfc9d21f302f57d2e6e95184ad3e8482a0522f90f64092b920857ad2b28ef96",
+    "propose.py": "8407f2f8584c1039f60cea555026240cdad64b35b88bc77f86f207f788ef3027",
+    "statement.json": "3223d9a77eee316a3c5577f34b911a6f3fdfe80075703cf78259c2ef305432b9",
+    "trace.json": "09a9199e555e44be7ad4b75023c513a36213fd50767dfe04b0d73b7ff3ac8d70"
+  },
+  "tracefixer_commit": "3a148db003177b976a8715ea1a12b06f6be5b6c4"
+}

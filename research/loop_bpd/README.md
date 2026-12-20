@@ -15,6 +15,11 @@ The [live BitAgent follow-up](bitagent/README.md) uses the same layer to
 compare Inkling's decisions under opposing hints. It includes a separate
 proof bound to the three API receipts.
 
+The [full-prompt run](full/README.md) extends the pilot to all 864 BitAgent
+cases. On 144 held-out roots, Inkling made 273/288 correct decisions and
+changed 12 decisions when an untrusted reviewer hint was reversed. The
+fixed external BPD loop reproduced its exact intervention contrast.
+
 ## What the model proposed
 
 The [request](propose.py) supplied the loop, the all-ones input, and the
