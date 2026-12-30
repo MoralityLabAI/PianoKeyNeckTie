@@ -5,8 +5,10 @@
 use p3_challenger::{CanObserve, CanSample};
 use p3_field::{BasedVectorSpace, Field, PrimeCharacteristicRing};
 use pknt_ir::PkntError;
-use pknt_whir::{ef_from_u64_pair, ef_to_u64_pair, PkntChallenger, EF, F};
+use pknt_whir::{ef_from_u64_pair, ef_to_u64_pair, try_ef_from_u64_pair, PkntChallenger, EF, F};
 use serde::{Deserialize, Serialize};
+
+const MAX_SUMCHECK_VARS: usize = 30;
 
 /// Evaluates `eq(x, r)` for all `x in {0, 1}^n` in MSB-first hypercube order.
 pub fn eq_evals_p3(point: &[EF]) -> Vec<EF> {
@@ -147,12 +149,12 @@ pub fn verify_linear_sumcheck(
     challenger: &mut PkntChallenger,
     label: &str,
 ) -> Result<(Vec<EF>, EF), PkntError> {
-    if proof.rounds.len() != proof.num_vars {
+    if proof.num_vars > MAX_SUMCHECK_VARS || proof.rounds.len() != proof.num_vars {
         return Err(PkntError::Bw0Divergence {
             tap_id: label.into(),
             layer_idx: 0,
             recurrence_step: 0,
-            reason: "linear sumcheck round count mismatch".into(),
+            reason: "linear sumcheck round count mismatch or exceeds bound".into(),
         });
     }
     observe_ef(challenger, claimed_sum);
@@ -160,8 +162,8 @@ pub fn verify_linear_sumcheck(
     let mut challenges = Vec::with_capacity(proof.num_vars);
 
     for (round_idx, &[p0, p1]) in proof.rounds.iter().enumerate() {
-        let g0 = ef_from_u64_pair(p0.0, p0.1);
-        let g1 = ef_from_u64_pair(p1.0, p1.1);
+        let g0 = try_ef_from_u64_pair(p0.0, p0.1)?;
+        let g1 = try_ef_from_u64_pair(p1.0, p1.1)?;
         if g0 + g1 != running {
             return Err(PkntError::Bw0Divergence {
                 tap_id: label.into(),
@@ -177,7 +179,7 @@ pub fn verify_linear_sumcheck(
         running = eval_deg1_at(g0, g1, r);
     }
 
-    let final_eval = ef_from_u64_pair(proof.final_eval.0, proof.final_eval.1);
+    let final_eval = try_ef_from_u64_pair(proof.final_eval.0, proof.final_eval.1)?;
     if final_eval != running {
         return Err(PkntError::Bw0Divergence {
             tap_id: label.into(),
@@ -187,6 +189,28 @@ pub fn verify_linear_sumcheck(
         });
     }
     Ok((challenges, final_eval))
+}
+
+/// Verifies a `LinearSumcheckProof` and enforces exact variable arity `expected_vars`.
+pub fn verify_linear_sumcheck_arity(
+    claimed_sum: EF,
+    proof: &LinearSumcheckProof,
+    expected_vars: usize,
+    challenger: &mut PkntChallenger,
+    label: &str,
+) -> Result<(Vec<EF>, EF), PkntError> {
+    if proof.num_vars != expected_vars {
+        return Err(PkntError::Bw0Divergence {
+            tap_id: label.into(),
+            layer_idx: 0,
+            recurrence_step: 0,
+            reason: format!(
+                "linear sumcheck arity {} != expected {}",
+                proof.num_vars, expected_vars
+            ),
+        });
+    }
+    verify_linear_sumcheck(claimed_sum, proof, challenger, label)
 }
 
 /// Serializable degree-2 product sumcheck proof for `sum_x f(x) * g(x) = claim`.
@@ -263,12 +287,12 @@ pub fn verify_product_sumcheck(
     challenger: &mut PkntChallenger,
     label: &str,
 ) -> Result<(Vec<EF>, EF, EF), PkntError> {
-    if proof.rounds.len() != proof.num_vars {
+    if proof.num_vars > MAX_SUMCHECK_VARS || proof.rounds.len() != proof.num_vars {
         return Err(PkntError::Bw0Divergence {
             tap_id: label.into(),
             layer_idx: 0,
             recurrence_step: 0,
-            reason: "product sumcheck round count mismatch".into(),
+            reason: "product sumcheck round count mismatch or exceeds bound".into(),
         });
     }
     observe_ef(challenger, claimed_sum);
@@ -276,9 +300,9 @@ pub fn verify_product_sumcheck(
     let mut challenges = Vec::with_capacity(proof.num_vars);
 
     for (round_idx, &[p0, p1, p2]) in proof.rounds.iter().enumerate() {
-        let s0 = ef_from_u64_pair(p0.0, p0.1);
-        let s1 = ef_from_u64_pair(p1.0, p1.1);
-        let s2 = ef_from_u64_pair(p2.0, p2.1);
+        let s0 = try_ef_from_u64_pair(p0.0, p0.1)?;
+        let s1 = try_ef_from_u64_pair(p1.0, p1.1)?;
+        let s2 = try_ef_from_u64_pair(p2.0, p2.1)?;
         if s0 + s1 != running {
             return Err(PkntError::Bw0Divergence {
                 tap_id: label.into(),
@@ -295,8 +319,8 @@ pub fn verify_product_sumcheck(
         running = eval_deg2_at(s0, s1, s2, r);
     }
 
-    let final_f = ef_from_u64_pair(proof.final_f.0, proof.final_f.1);
-    let final_g = ef_from_u64_pair(proof.final_g.0, proof.final_g.1);
+    let final_f = try_ef_from_u64_pair(proof.final_f.0, proof.final_f.1)?;
+    let final_g = try_ef_from_u64_pair(proof.final_g.0, proof.final_g.1)?;
     if final_f * final_g != running {
         return Err(PkntError::Bw0Divergence {
             tap_id: label.into(),
@@ -306,6 +330,28 @@ pub fn verify_product_sumcheck(
         });
     }
     Ok((challenges, final_f, final_g))
+}
+
+/// Verifies a `ProductSumcheckProof` and enforces exact variable arity `expected_vars`.
+pub fn verify_product_sumcheck_arity(
+    claimed_sum: EF,
+    proof: &ProductSumcheckProof,
+    expected_vars: usize,
+    challenger: &mut PkntChallenger,
+    label: &str,
+) -> Result<(Vec<EF>, EF, EF), PkntError> {
+    if proof.num_vars != expected_vars {
+        return Err(PkntError::Bw0Divergence {
+            tap_id: label.into(),
+            layer_idx: 0,
+            recurrence_step: 0,
+            reason: format!(
+                "product sumcheck arity {} != expected {}",
+                proof.num_vars, expected_vars
+            ),
+        });
+    }
+    verify_product_sumcheck(claimed_sum, proof, challenger, label)
 }
 
 /// Serializable degree-3 triple-product sumcheck proof for `sum_x a(x) * b(x) * c(x) = claim`.
@@ -414,12 +460,12 @@ pub fn verify_triple_sumcheck(
     challenger: &mut PkntChallenger,
     label: &str,
 ) -> Result<(Vec<EF>, EF, EF, EF), PkntError> {
-    if proof.rounds.len() != proof.num_vars {
+    if proof.num_vars > MAX_SUMCHECK_VARS || proof.rounds.len() != proof.num_vars {
         return Err(PkntError::Bw0Divergence {
             tap_id: label.into(),
             layer_idx: 0,
             recurrence_step: 0,
-            reason: "triple sumcheck round count mismatch".into(),
+            reason: "triple sumcheck round count mismatch or exceeds bound".into(),
         });
     }
     observe_ef(challenger, claimed_sum);
@@ -427,10 +473,10 @@ pub fn verify_triple_sumcheck(
     let mut challenges = Vec::with_capacity(proof.num_vars);
 
     for (round_idx, &[p0, p1, p2, p3]) in proof.rounds.iter().enumerate() {
-        let s0 = ef_from_u64_pair(p0.0, p0.1);
-        let s1 = ef_from_u64_pair(p1.0, p1.1);
-        let s2 = ef_from_u64_pair(p2.0, p2.1);
-        let s3 = ef_from_u64_pair(p3.0, p3.1);
+        let s0 = try_ef_from_u64_pair(p0.0, p0.1)?;
+        let s1 = try_ef_from_u64_pair(p1.0, p1.1)?;
+        let s2 = try_ef_from_u64_pair(p2.0, p2.1)?;
+        let s3 = try_ef_from_u64_pair(p3.0, p3.1)?;
         if s0 + s1 != running {
             return Err(PkntError::Bw0Divergence {
                 tap_id: label.into(),
@@ -448,9 +494,9 @@ pub fn verify_triple_sumcheck(
         running = eval_deg3_at(s0, s1, s2, s3, r);
     }
 
-    let final_a = ef_from_u64_pair(proof.final_a.0, proof.final_a.1);
-    let final_b = ef_from_u64_pair(proof.final_b.0, proof.final_b.1);
-    let final_c = ef_from_u64_pair(proof.final_c.0, proof.final_c.1);
+    let final_a = try_ef_from_u64_pair(proof.final_a.0, proof.final_a.1)?;
+    let final_b = try_ef_from_u64_pair(proof.final_b.0, proof.final_b.1)?;
+    let final_c = try_ef_from_u64_pair(proof.final_c.0, proof.final_c.1)?;
     if final_a * final_b * final_c != running {
         return Err(PkntError::Bw0Divergence {
             tap_id: label.into(),
@@ -460,6 +506,28 @@ pub fn verify_triple_sumcheck(
         });
     }
     Ok((challenges, final_a, final_b, final_c))
+}
+
+/// Verifies a `TripleSumcheckProof` and enforces exact variable arity `expected_vars`.
+pub fn verify_triple_sumcheck_arity(
+    claimed_sum: EF,
+    proof: &TripleSumcheckProof,
+    expected_vars: usize,
+    challenger: &mut PkntChallenger,
+    label: &str,
+) -> Result<(Vec<EF>, EF, EF, EF), PkntError> {
+    if proof.num_vars != expected_vars {
+        return Err(PkntError::Bw0Divergence {
+            tap_id: label.into(),
+            layer_idx: 0,
+            recurrence_step: 0,
+            reason: format!(
+                "triple sumcheck arity {} != expected {}",
+                proof.num_vars, expected_vars
+            ),
+        });
+    }
+    verify_triple_sumcheck(claimed_sum, proof, challenger, label)
 }
 
 /// Unified `FactoredMatMul` sumcheck proof for:
@@ -681,29 +749,44 @@ pub fn verify_factored_matmul(
     proof: &FactoredMatMulProof,
     challenger: &mut PkntChallenger,
 ) -> Result<FactoredMatMulOpenings, PkntError> {
-    let r_row = sample_ef_vec(challenger, proof.n_rows);
-    let r_out = sample_ef_vec(challenger, proof.n_out);
-
-    let claimed_y = ef_from_u64_pair(proof.claimed_y.0, proof.claimed_y.1);
-    let (rc_challenges, final_a, final_m, final_c) = verify_triple_sumcheck(
-        claimed_y,
-        &proof.outer_sumcheck,
-        challenger,
-        &format!("{}.outer", proof.label),
-    )?;
-    if rc_challenges.len() != proof.n_rows + proof.n_rank {
+    let outer_vars = proof
+        .n_rows
+        .checked_add(proof.n_rank)
+        .ok_or_else(|| PkntError::Bw0Divergence {
+            tap_id: proof.label.clone(),
+            layer_idx: 0,
+            recurrence_step: 0,
+            reason: "FactoredMatMul dimension overflow".into(),
+        })?;
+    if proof.n_rows > MAX_SUMCHECK_VARS
+        || proof.n_in > MAX_SUMCHECK_VARS
+        || proof.n_rank > MAX_SUMCHECK_VARS
+        || proof.n_out > MAX_SUMCHECK_VARS
+        || outer_vars > MAX_SUMCHECK_VARS
+    {
         return Err(PkntError::Bw0Divergence {
             tap_id: proof.label.clone(),
             layer_idx: 0,
             recurrence_step: 0,
-            reason: "outer sumcheck arity mismatch".into(),
+            reason: "FactoredMatMul dimensions exceed bound".into(),
         });
     }
+    let r_row = sample_ef_vec(challenger, proof.n_rows);
+    let r_out = sample_ef_vec(challenger, proof.n_out);
+
+    let claimed_y = try_ef_from_u64_pair(proof.claimed_y.0, proof.claimed_y.1)?;
+    let (rc_challenges, final_a, final_m, final_c) = verify_triple_sumcheck_arity(
+        claimed_y,
+        &proof.outer_sumcheck,
+        outer_vars,
+        challenger,
+        &format!("{}.outer", proof.label),
+    )?;
 
     let r_prime = rc_challenges[..proof.n_rows].to_vec();
     let c_prime = rc_challenges[proof.n_rows..].to_vec();
     let eq_r_val = eq_point_eval(&r_prime, &r_row);
-    let claimed_u = ef_from_u64_pair(proof.claimed_u.0, proof.claimed_u.1);
+    let claimed_u = try_ef_from_u64_pair(proof.claimed_u.0, proof.claimed_u.1)?;
     if eq_r_val * claimed_u != final_a {
         return Err(PkntError::Bw0Divergence {
             tap_id: proof.label.clone(),
@@ -713,20 +796,13 @@ pub fn verify_factored_matmul(
         });
     }
 
-    let (r_b, final_x, final_v) = verify_product_sumcheck(
+    let (r_b, final_x, final_v) = verify_product_sumcheck_arity(
         final_c,
         &proof.inner_sumcheck,
+        proof.n_in,
         challenger,
         &format!("{}.inner", proof.label),
     )?;
-    if r_b.len() != proof.n_in {
-        return Err(PkntError::Bw0Divergence {
-            tap_id: proof.label.clone(),
-            layer_idx: 0,
-            recurrence_step: 0,
-            reason: "inner sumcheck arity mismatch".into(),
-        });
-    }
 
     let mut y_point = r_row;
     y_point.extend_from_slice(&r_out);
@@ -753,6 +829,40 @@ pub fn verify_factored_matmul(
         m_point: c_point,
         m_eval: final_m,
     })
+}
+
+/// Verifies a `FactoredMatMulProof` while enforcing exact expected matrix dimensions.
+pub fn verify_factored_matmul_dims(
+    proof: &FactoredMatMulProof,
+    expected_n_rows: usize,
+    expected_n_in: usize,
+    expected_n_rank: usize,
+    expected_n_out: usize,
+    challenger: &mut PkntChallenger,
+) -> Result<FactoredMatMulOpenings, PkntError> {
+    if proof.n_rows != expected_n_rows
+        || proof.n_in != expected_n_in
+        || proof.n_rank != expected_n_rank
+        || proof.n_out != expected_n_out
+    {
+        return Err(PkntError::Bw0Divergence {
+            tap_id: proof.label.clone(),
+            layer_idx: 0,
+            recurrence_step: 0,
+            reason: format!(
+                "FactoredMatMul dims ({},{},{},{}) != expected ({},{},{},{})",
+                proof.n_rows,
+                proof.n_in,
+                proof.n_rank,
+                proof.n_out,
+                expected_n_rows,
+                expected_n_in,
+                expected_n_rank,
+                expected_n_out
+            ),
+        });
+    }
+    verify_factored_matmul(proof, challenger)
 }
 
 /// Dense matrix-multiply sumcheck proof for `Y[r, a] = sum_b X[r, b] * W[a, b]`.
@@ -855,20 +965,28 @@ pub fn verify_dense_matmul(
     proof: &DenseMatMulProof,
     challenger: &mut PkntChallenger,
 ) -> Result<DenseMatMulOpenings, PkntError> {
-    let r_row = sample_ef_vec(challenger, proof.n_rows);
-    let r_out = sample_ef_vec(challenger, proof.n_out);
-    let claimed_y = ef_from_u64_pair(proof.claimed_y.0, proof.claimed_y.1);
-
-    let (r_b, x_eval, w_eval) =
-        verify_product_sumcheck(claimed_y, &proof.sumcheck, challenger, &proof.label)?;
-    if r_b.len() != proof.n_in {
+    if proof.n_rows > MAX_SUMCHECK_VARS
+        || proof.n_in > MAX_SUMCHECK_VARS
+        || proof.n_out > MAX_SUMCHECK_VARS
+    {
         return Err(PkntError::Bw0Divergence {
             tap_id: proof.label.clone(),
             layer_idx: 0,
             recurrence_step: 0,
-            reason: "dense matmul inner arity mismatch".into(),
+            reason: "DenseMatMul dimensions exceed bound".into(),
         });
     }
+    let r_row = sample_ef_vec(challenger, proof.n_rows);
+    let r_out = sample_ef_vec(challenger, proof.n_out);
+    let claimed_y = try_ef_from_u64_pair(proof.claimed_y.0, proof.claimed_y.1)?;
+
+    let (r_b, x_eval, w_eval) = verify_product_sumcheck_arity(
+        claimed_y,
+        &proof.sumcheck,
+        proof.n_in,
+        challenger,
+        &proof.label,
+    )?;
 
     let mut y_point = r_row.clone();
     y_point.extend_from_slice(&r_out);
@@ -885,6 +1003,36 @@ pub fn verify_dense_matmul(
         w_point,
         w_eval,
     })
+}
+
+/// Verifies a `DenseMatMulProof` while enforcing exact expected matrix dimensions.
+pub fn verify_dense_matmul_dims(
+    proof: &DenseMatMulProof,
+    expected_n_rows: usize,
+    expected_n_in: usize,
+    expected_n_out: usize,
+    challenger: &mut PkntChallenger,
+) -> Result<DenseMatMulOpenings, PkntError> {
+    if proof.n_rows != expected_n_rows
+        || proof.n_in != expected_n_in
+        || proof.n_out != expected_n_out
+    {
+        return Err(PkntError::Bw0Divergence {
+            tap_id: proof.label.clone(),
+            layer_idx: 0,
+            recurrence_step: 0,
+            reason: format!(
+                "DenseMatMul dims ({},{},{}) != expected ({},{},{})",
+                proof.n_rows,
+                proof.n_in,
+                proof.n_out,
+                expected_n_rows,
+                expected_n_in,
+                expected_n_out
+            ),
+        });
+    }
+    verify_dense_matmul(proof, challenger)
 }
 
 #[cfg(test)]

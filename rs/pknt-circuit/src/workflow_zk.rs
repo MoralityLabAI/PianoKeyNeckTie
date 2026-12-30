@@ -26,9 +26,10 @@ use p3_challenger::CanObserve;
 use p3_field::PrimeCharacteristicRing;
 use pknt_ir::{blake3_hex, PkntError, GOLDILOCKS_P};
 use pknt_whir::{
-    commit_multilinear_tables, ef_from_u64_pair, ef_to_u64_pair, eval_multilinear_ext,
-    goldilocks_from_i64, new_p3_challenger, open_at_prescribed_points, verify_at_prescribed_points,
-    PkntChallenger, WhirCommittedSet, WhirOpeningProof, WhirParams, EF, F,
+    commit_multilinear_tables, ef_to_u64_pair, eval_multilinear_ext, goldilocks_from_i64,
+    new_p3_challenger, open_at_prescribed_points, try_ef_from_u64_pair,
+    verify_at_prescribed_points, PkntChallenger, WhirCommittedSet, WhirOpeningProof, WhirParams,
+    EF, F,
 };
 use serde::{Deserialize, Serialize};
 
@@ -37,8 +38,8 @@ use crate::logup::{
 };
 use crate::sumcheck::{
     eq_evals_p3, eq_point_eval, prove_product_sumcheck, prove_triple_sumcheck, sample_ef,
-    sample_ef_vec, verify_product_sumcheck, verify_triple_sumcheck, ProductSumcheckProof,
-    TripleSumcheckProof,
+    sample_ef_vec, verify_product_sumcheck_arity, verify_triple_sumcheck_arity,
+    ProductSumcheckProof, TripleSumcheckProof,
 };
 
 pub const WORKFLOW_ZK_SCHEMA: &str = "pknt-tracefixer-workflow-zk-receipt-v0.1";
@@ -596,6 +597,7 @@ fn shift_public_vecs(beta_shift: &[EF]) -> (Vec<EF>, Vec<EF>) {
 }
 
 fn eval_ef_mle(evals: &[EF], point: &[EF]) -> EF {
+    assert_eq!(evals.len(), 1usize << point.len(), "EF MLE table length must equal 2^n");
     let mut layer = evals.to_vec();
     for &r in point {
         let half = layer.len() / 2;
@@ -1108,6 +1110,11 @@ pub fn verify_workflow_receipt(
         || bundle.policy_sha256 != receipt.policy_sha256
         || bundle.trace_id != receipt.trace_id
         || bundle.active_steps != receipt.active_steps
+        || bundle.active_steps == 0
+        || bundle.active_steps >= WF_ROWS
+        || receipt.padded_rows != WF_ROWS
+        || receipt.soundness_regime != bundle.whir_params.soundness_regime
+        || receipt.target_security_bits != bundle.whir_params.target_security_bits
         || bundle.doc_commitment != receipt.doc_commitment
         || bundle.dest_commitment != receipt.dest_commitment
         || bundle.trace_commit.root_hex != receipt.trace_whir_root
@@ -1134,11 +1141,12 @@ pub fn verify_workflow_receipt(
     let beta_shift = sample_ef_vec(&mut ch, WF_VARS);
     let gammas: Vec<EF> = (0..NUM_STATE_COLS).map(|_| sample_ef(&mut ch)).collect();
     let (s_curr, s_next) = shift_public_vecs(&beta_shift);
-    let shift_sum = ef_from_u64_pair(bundle.shift_shared_sum.0, bundle.shift_shared_sum.1);
+    let shift_sum = try_ef_from_u64_pair(bundle.shift_shared_sum.0, bundle.shift_shared_sum.1)?;
 
-    let (r_shift_next, s_curr_eval, next_comb_eval) = verify_product_sumcheck(
+    let (r_shift_next, s_curr_eval, next_comb_eval) = verify_product_sumcheck_arity(
         shift_sum,
         &bundle.shift_next_proof,
+        WF_VARS,
         &mut ch,
         "workflow_zk.shift_next",
     )?;
@@ -1150,9 +1158,10 @@ pub fn verify_workflow_receipt(
             reason: "shift_next public selector MLE mismatch".into(),
         });
     }
-    let (r_shift_pre, s_next_eval, pre_comb_eval) = verify_product_sumcheck(
+    let (r_shift_pre, s_next_eval, pre_comb_eval) = verify_product_sumcheck_arity(
         shift_sum,
         &bundle.shift_pre_proof,
+        WF_VARS,
         &mut ch,
         "workflow_zk.shift_pre",
     )?;
@@ -1187,7 +1196,7 @@ pub fn verify_workflow_receipt(
                 reason: format!("expected constraint `{}`, got `{}`", spec.name, rc.name),
             });
         }
-        let claim = ef_from_u64_pair(rc.rhs_claim.0, rc.rhs_claim.1);
+        let claim = try_ef_from_u64_pair(rc.rhs_claim.0, rc.rhs_claim.1)?;
         if spec.rhs_slack_slice.is_none() && claim != EF::ZERO {
             return Err(PkntError::Bw0Divergence {
                 tap_id: format!("workflow_zk.row.{}", spec.name),
@@ -1196,9 +1205,10 @@ pub fn verify_workflow_receipt(
                 reason: "nonzero claim on zero-check constraint".into(),
             });
         }
-        let (r_pt, eq_val, a_val, b_val) = verify_triple_sumcheck(
+        let (r_pt, eq_val, a_val, b_val) = verify_triple_sumcheck_arity(
             claim,
             &rc.proof,
+            WF_VARS,
             &mut ch,
             &format!("workflow_zk.row.{}", spec.name),
         )?;
@@ -1547,5 +1557,19 @@ mod tests {
             &mut bad_ch,
         )
         .is_err());
+
+        // Tamper 9: truncated shift continuity sumcheck (num_vars = 0 bypass) rejected fail-closed
+        let mut bad_shift = bundle.clone();
+        bad_shift.shift_shared_sum = (0, 0);
+        bad_shift.shift_next_proof = ProductSumcheckProof {
+            num_vars: 0,
+            rounds: vec![],
+            final_f: (0, 0),
+            final_g: (0, 0),
+        };
+        let bad_shift_bytes = postcard::to_allocvec(&bad_shift).unwrap();
+        let mut bad_shift_receipt = receipt.clone();
+        bad_shift_receipt.proof_bundle_blake3 = blake3_hex(&bad_shift_bytes);
+        assert!(verify_workflow_receipt(&bad_shift, &bad_shift_receipt).is_err());
     }
 }

@@ -84,6 +84,18 @@ pub fn ef_from_u64_pair(c0: u64, c1: u64) -> EF {
         .expect("degree-2 basis slice")
 }
 
+/// Checked canonical parser for an `EF` element `c0 + c1 * X`, rejecting `>= GOLDILOCKS_P`.
+#[inline]
+pub fn try_ef_from_u64_pair(c0: u64, c1: u64) -> Result<EF, PkntError> {
+    if c0 >= GOLDILOCKS_P {
+        return Err(PkntError::NonCanonicalFieldElement(c0));
+    }
+    if c1 >= GOLDILOCKS_P {
+        return Err(PkntError::NonCanonicalFieldElement(c1));
+    }
+    Ok(ef_from_u64_pair(c0, c1))
+}
+
 /// Extracts canonical `(c0, c1)` coordinates from an `EF` element.
 #[inline]
 pub fn ef_to_u64_pair(e: EF) -> (u64, u64) {
@@ -353,7 +365,7 @@ pub fn open_at_prescribed_points(
     for &orig_idx in &flat_order {
         let (t_idx, ref coords) = queries[orig_idx];
         let target_nv = session.commitment_meta.table_vars[t_idx];
-        ordered_points.push(pad_point_to_vars(coords, target_nv)?);
+        ordered_points.push(pad_point_to_vars(coords, target_nv, min_fold_vars)?);
     }
 
     let security_bits_x100 = session
@@ -453,17 +465,63 @@ pub fn verify_at_prescribed_points(
     })?;
 
     let min_fold_vars = params.folding_factor as usize;
+    const MAX_WHIR_VARS: usize = 28;
+    if commitment_meta.table_vars.is_empty()
+        || commitment_meta.table_vars.len() != commitment_meta.logical_lens.len()
+        || commitment_meta
+            .table_vars
+            .iter()
+            .any(|&nv| nv < min_fold_vars || nv > MAX_WHIR_VARS)
+    {
+        return Err(PkntError::Bw0Divergence {
+            tap_id: "whir.table_vars".into(),
+            layer_idx: 0,
+            recurrence_step: 0,
+            reason: "invalid WHIR committed table_vars metadata".into(),
+        });
+    }
     let (protocol, flat_order) = build_opening_protocol(
         &commitment_meta.table_vars,
         &proof.query_table_indices,
         min_fold_vars,
     )?;
+    let total_cells = protocol.checked_num_cells().ok_or_else(|| PkntError::Bw0Divergence {
+        tap_id: "whir.stacked_num_vars".into(),
+        layer_idx: 0,
+        recurrence_step: 0,
+        reason: "WHIR stacked cell count overflow".into(),
+    })?;
+    let expected_stacked_vars = (total_cells
+        .max(1)
+        .checked_next_power_of_two()
+        .ok_or_else(|| PkntError::Bw0Divergence {
+            tap_id: "whir.stacked_num_vars".into(),
+            layer_idx: 0,
+            recurrence_step: 0,
+            reason: "WHIR stacked cell count next_power_of_two overflow".into(),
+        })?
+        .trailing_zeros() as usize)
+        .max(min_fold_vars);
+    if commitment_meta.stacked_num_vars != expected_stacked_vars
+        || commitment_meta.stacked_num_vars > MAX_WHIR_VARS
+    {
+        return Err(PkntError::Bw0Divergence {
+            tap_id: "whir.stacked_num_vars".into(),
+            layer_idx: 0,
+            recurrence_step: 0,
+            reason: format!(
+                "WHIR stacked_num_vars {} does not match expected {} or exceeds bound",
+                commitment_meta.stacked_num_vars,
+                expected_stacked_vars
+            ),
+        });
+    }
 
     let mut ordered_points: Vec<Point<EF>> = Vec::with_capacity(flat_order.len());
     for &orig_idx in &flat_order {
         let (t_idx, ref coords) = queries[orig_idx];
         let target_nv = commitment_meta.table_vars[t_idx];
-        ordered_points.push(pad_point_to_vars(coords, target_nv)?);
+        ordered_points.push(pad_point_to_vars(coords, target_nv, min_fold_vars)?);
     }
 
     let pcs = build_johnson_whir_pcs(commitment_meta.stacked_num_vars, params)?;
@@ -479,11 +537,28 @@ pub fn verify_at_prescribed_points(
             reason: format!("Johnson-bound WHIR cryptographic verification failed: {e}"),
         })?;
 
+    if verified_ordered.len() != flat_order.len() {
+        return Err(PkntError::Bw0Divergence {
+            tap_id: "whir.eval_count".into(),
+            layer_idx: 0,
+            recurrence_step: 0,
+            reason: "WHIR verified evaluation count disagrees with query count".into(),
+        });
+    }
     let mut out_evals = vec![EF::ZERO; queries.len()];
     for (ordered_pos, &orig_idx) in flat_order.iter().enumerate() {
-        let verified_ef = verified_ordered[ordered_pos].current()[0];
+        let cur = verified_ordered[ordered_pos].current();
+        if cur.is_empty() {
+            return Err(PkntError::Bw0Divergence {
+                tap_id: "whir.eval_empty".into(),
+                layer_idx: 0,
+                recurrence_step: 0,
+                reason: "empty WHIR verified evaluation entry".into(),
+            });
+        }
+        let verified_ef = cur[0];
         let (c0, c1) = proof.claimed_evals[orig_idx];
-        let claimed_ef = ef_from_u64_pair(c0, c1);
+        let claimed_ef = try_ef_from_u64_pair(c0, c1)?;
         if verified_ef != claimed_ef {
             return Err(PkntError::Bw0Divergence {
                 tap_id: "whir.eval_mismatch".into(),
@@ -499,7 +574,11 @@ pub fn verify_at_prescribed_points(
     Ok(out_evals)
 }
 
-fn pad_point_to_vars(coords: &[EF], target_nv: usize) -> Result<Point<EF>, PkntError> {
+fn pad_point_to_vars(
+    coords: &[EF],
+    target_nv: usize,
+    min_fold_vars: usize,
+) -> Result<Point<EF>, PkntError> {
     if coords.len() > target_nv {
         return Err(PkntError::InvalidFixture(format!(
             "query point len {} exceeds committed table vars {}",
@@ -507,9 +586,22 @@ fn pad_point_to_vars(coords: &[EF], target_nv: usize) -> Result<Point<EF>, PkntE
             target_nv
         )));
     }
+    if coords.len() < target_nv && target_nv > min_fold_vars {
+        return Err(PkntError::Bw0Divergence {
+            tap_id: "whir.point_arity".into(),
+            layer_idx: 0,
+            recurrence_step: 0,
+            reason: format!(
+                "query point len {} < committed table vars {} (zero-padding forbidden above min_fold_vars={})",
+                coords.len(),
+                target_nv,
+                min_fold_vars
+            ),
+        });
+    }
     let mut full = Vec::with_capacity(target_nv);
     // Zero-padding a polynomial at indices >= 2^k puts non-zero entries in the leading 0-prefix,
-    // so MSB coordinates beyond `coords.len()` are fixed to 0.
+    // so MSB coordinates beyond `coords.len()` are fixed to 0 (permitted only at `min_fold_vars`).
     for _ in 0..(target_nv - coords.len()) {
         full.push(EF::ZERO);
     }
@@ -586,5 +678,13 @@ mod tests {
         let mut bad_queries = queries.clone();
         bad_queries[0].1[0] += EF::ONE;
         assert!(verify_at_prescribed_points(&commit_meta, &proof, &bad_queries, &params).is_err());
+
+        // Tamper 5: non-canonical Goldilocks coordinate (>= GOLDILOCKS_P) rejected
+        assert!(try_ef_from_u64_pair(GOLDILOCKS_P, 0).is_err());
+        assert!(try_ef_from_u64_pair(0, GOLDILOCKS_P).is_err());
+
+        // Tamper 6: short query point on table larger than min_fold_vars rejected (no silent zero-pad)
+        let short_queries = vec![(0, vec![]), (1, pt1)];
+        assert!(verify_at_prescribed_points(&commit_meta, &proof, &short_queries, &params).is_err());
     }
 }

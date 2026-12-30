@@ -337,14 +337,23 @@ impl HostRamCodewordStreamer {
             )));
         }
         let raw = fs::read(self.spill_dir.join(format!("slab_{slab_index:04}.bin")))?;
+        if raw.is_empty() || raw.len() % 8 != 0 {
+            return Err(PkntError::Bw0Divergence {
+                tap_id: "stream.reload".into(),
+                layer_idx: slab_index as u32,
+                recurrence_step: 0,
+                reason: "corrupted or misaligned host-RAM slab spill file".into(),
+            });
+        }
         // Reload exact canonical u64 field elements from host-RAM/disk backing store.
-        let poly_canon: Vec<F> = raw
-            .chunks_exact(8)
-            .map(|c| {
-                let w = u64::from_le_bytes(c.try_into().unwrap());
-                p3_field::PrimeCharacteristicRing::from_u64(w)
-            })
-            .collect();
+        let mut poly_canon = Vec::with_capacity(raw.len() / 8);
+        for c in raw.chunks_exact(8) {
+            let w = u64::from_le_bytes(c.try_into().unwrap());
+            if w >= pknt_ir::GOLDILOCKS_P {
+                return Err(PkntError::NonCanonicalFieldElement(w));
+            }
+            poly_canon.push(p3_field::PrimeCharacteristicRing::from_u64(w));
+        }
 
         let domain_sep = format!("pknt-stream-{}-slab-{slab_index}", self.model_name);
         let (reloaded_commit, session) =
@@ -385,6 +394,17 @@ pub fn verify_streamed_slab_opening(
     params: &WhirParams,
 ) -> Result<EF, PkntError> {
     params.validate()?;
+    if opening.slab_index != opening.inclusion_proof.slab_index {
+        return Err(PkntError::Bw0Divergence {
+            tap_id: "stream.inclusion.index".into(),
+            layer_idx: opening.slab_index as u32,
+            recurrence_step: 0,
+            reason: format!(
+                "opening slab_index {} != inclusion_proof slab_index {}",
+                opening.slab_index, opening.inclusion_proof.slab_index
+            ),
+        });
+    }
     verify_slab_inclusion(
         &opening.slab_commitment.root_bytes,
         &opening.inclusion_proof,
@@ -470,6 +490,19 @@ mod tests {
         let mut bad_root = streamer.commitment().global_static_root_bytes;
         bad_root[0] ^= 0x01;
         assert!(verify_streamed_slab_opening(&bad_root, &opening, &pt, &params).is_err());
+
+        // Tamper: spoofed outer opening.slab_index != inclusion_proof.slab_index MUST fail closed
+        let mut bad_idx = opening.clone();
+        bad_idx.slab_index = (bad_idx.slab_index + 1) % 8;
+        assert!(
+            verify_streamed_slab_opening(
+                &streamer.commitment().global_static_root_bytes,
+                &bad_idx,
+                &pt,
+                &params,
+            )
+            .is_err()
+        );
 
         let _ = fs::remove_dir_all(&tmp);
     }

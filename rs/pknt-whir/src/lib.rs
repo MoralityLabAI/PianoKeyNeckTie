@@ -13,9 +13,9 @@ use serde::{Deserialize, Serialize};
 pub use pcs::{
     build_johnson_whir_pcs, commit_multilinear_tables, ef_from_u64_pair, ef_to_u64_pair,
     eval_multilinear_ext, goldilocks_from_i64, goldilocks_to_u64, new_p3_challenger,
-    open_at_prescribed_points, pad_poly_to_min_vars, verify_at_prescribed_points,
-    PkntChallenger, PkntCommitment, PkntPcsProof, PkntWhirPcs, WhirCommittedSet, WhirOpeningProof,
-    WhirProverSession, EF, F,
+    open_at_prescribed_points, pad_poly_to_min_vars, try_ef_from_u64_pair,
+    verify_at_prescribed_points, PkntChallenger, PkntCommitment, PkntPcsProof, PkntWhirPcs,
+    WhirCommittedSet, WhirOpeningProof, WhirProverSession, EF, F,
 };
 pub use streaming::{
     canonical_1b_dense_budget, plan_1b_streaming_budget, verify_slab_inclusion,
@@ -71,13 +71,24 @@ impl WhirParams {
                 "production WHIR must target johnson_bound (capacity bound is unsound)".into(),
             ));
         }
+        if self.merkle_hash != "blake3" {
+            return Err(PkntError::InvalidFixture(
+                "production WHIR must use blake3 Merkle hash".into(),
+            ));
+        }
         if self.target_security_bits < 100
+            || self.target_security_bits > 256
             || self.initial_rate_inv < 4
+            || self.initial_rate_inv > 256
             || !self.initial_rate_inv.is_power_of_two()
+            || self.folding_factor < 2
+            || self.folding_factor > 8
             || self.pow_grinding_bits < 16
+            || self.pow_grinding_bits > 64
         {
             return Err(PkntError::InvalidFixture(
-                "invalid WHIR security bits, PoW grinding, or Reed-Solomon rate".into(),
+                "invalid WHIR security bits, folding factor, PoW grinding, or Reed-Solomon rate"
+                    .into(),
             ));
         }
         Ok(())
