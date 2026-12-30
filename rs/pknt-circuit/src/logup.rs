@@ -8,16 +8,16 @@ use p3_challenger::CanObserve;
 use p3_field::{BasedVectorSpace, Field, PrimeCharacteristicRing};
 use pknt_ir::{PkntError, LUT_ENTRIES};
 use pknt_whir::{
-    commit_multilinear_tables, ef_from_u64_pair, ef_to_u64_pair, goldilocks_from_i64,
-    open_at_prescribed_points, pad_poly_to_min_vars, verify_at_prescribed_points, PkntChallenger,
+    commit_multilinear_tables, ef_to_u64_pair, goldilocks_from_i64, open_at_prescribed_points,
+    pad_poly_to_min_vars, try_ef_from_u64_pair, verify_at_prescribed_points, PkntChallenger,
     WhirCommittedSet, WhirOpeningProof, WhirParams, EF, F,
 };
 use serde::{Deserialize, Serialize};
 
 use crate::sumcheck::{
     eq_evals_p3, eq_point_eval, prove_linear_sumcheck, prove_triple_sumcheck, sample_ef,
-    sample_ef_vec, verify_linear_sumcheck, verify_triple_sumcheck, LinearSumcheckProof,
-    TripleSumcheckProof,
+    sample_ef_vec, verify_linear_sumcheck_arity, verify_triple_sumcheck_arity,
+    LinearSumcheckProof, TripleSumcheckProof,
 };
 
 /// Evaluates the multilinear extension of the identity index `j in [0, 2^n)` at `point` (MSB-first).
@@ -274,32 +274,45 @@ pub fn verify_logup_table_proof(
     params: &WhirParams,
     challenger: &mut PkntChallenger,
 ) -> Result<LogUpStaticLutOpening, PkntError> {
+    params.validate()?;
+    let min_vars = params.folding_factor as usize;
+    if proof.query_vars < min_vars || proof.query_vars > 28 {
+        return Err(PkntError::Bw0Divergence {
+            tap_id: format!("logup.{}.shape", proof.table_name),
+            layer_idx: 0,
+            recurrence_step: 0,
+            reason: format!("invalid LogUp query_vars {}", proof.query_vars),
+        });
+    }
     let table_vars = LUT_ENTRIES.trailing_zeros() as usize;
     observe_root(challenger, &proof.input_commit.root_bytes);
     let alpha = sample_ef(challenger);
     let zeta = sample_ef(challenger);
     observe_root(challenger, &proof.inverse_commit.root_bytes);
 
-    let grand_sum = ef_from_u64_pair(proof.grand_sum.0, proof.grand_sum.1);
-    let (r_q_sum, hq_at_q_sum) = verify_linear_sumcheck(
+    let grand_sum = try_ef_from_u64_pair(proof.grand_sum.0, proof.grand_sum.1)?;
+    let (r_q_sum, hq_at_q_sum) = verify_linear_sumcheck_arity(
         grand_sum,
         &proof.query_sum_proof,
+        proof.query_vars,
         challenger,
         &format!("logup.{}.q_sum", proof.table_name),
     )?;
-    let (r_t_sum, ht_at_t_sum) = verify_linear_sumcheck(
+    let (r_t_sum, ht_at_t_sum) = verify_linear_sumcheck_arity(
         grand_sum,
         &proof.table_sum_proof,
+        table_vars,
         challenger,
         &format!("logup.{}.t_sum", proof.table_name),
     )?;
 
     let beta_q = sample_ef_vec(challenger, proof.query_vars);
     let active_bq =
-        ef_from_u64_pair(proof.claimed_active_at_beta_q.0, proof.claimed_active_at_beta_q.1);
-    let (r_q_zero, eq_q_val, hq_at_q_zero, denom_q_at_q_zero) = verify_triple_sumcheck(
+        try_ef_from_u64_pair(proof.claimed_active_at_beta_q.0, proof.claimed_active_at_beta_q.1)?;
+    let (r_q_zero, eq_q_val, hq_at_q_zero, denom_q_at_q_zero) = verify_triple_sumcheck_arity(
         active_bq,
         &proof.query_inv_zero_proof,
+        proof.query_vars,
         challenger,
         &format!("logup.{}.q_zero", proof.table_name),
     )?;
@@ -313,10 +326,11 @@ pub fn verify_logup_table_proof(
     }
 
     let beta_t = sample_ef_vec(challenger, table_vars);
-    let m_bt = ef_from_u64_pair(proof.claimed_m_at_beta_t.0, proof.claimed_m_at_beta_t.1);
-    let (r_t_zero, eq_t_val, ht_at_t_zero, denom_t_at_t_zero) = verify_triple_sumcheck(
+    let m_bt = try_ef_from_u64_pair(proof.claimed_m_at_beta_t.0, proof.claimed_m_at_beta_t.1)?;
+    let (r_t_zero, eq_t_val, ht_at_t_zero, denom_t_at_t_zero) = verify_triple_sumcheck_arity(
         m_bt,
         &proof.table_inv_zero_proof,
+        table_vars,
         challenger,
         &format!("logup.{}.t_zero", proof.table_name),
     )?;
@@ -364,7 +378,7 @@ pub fn verify_logup_table_proof(
     }
 
     let claimed_lut =
-        ef_from_u64_pair(proof.claimed_static_lut_eval.0, proof.claimed_static_lut_eval.1);
+        try_ef_from_u64_pair(proof.claimed_static_lut_eval.0, proof.claimed_static_lut_eval.1)?;
     let idx_eval = eval_identity_index_mle(&r_t_zero);
     let expected_denom_t = zeta - (idx_eval + alpha * claimed_lut);
     if expected_denom_t != denom_t_at_t_zero {
@@ -600,7 +614,13 @@ pub fn verify_logup_u16_range_bound(
     params: &WhirParams,
     challenger: &mut PkntChallenger,
 ) -> Result<LogUpDynColOpening, PkntError> {
-    if proof.dyn_table_idx != expected_dyn_table_idx || proof.query_vars != expected_query_vars {
+    params.validate()?;
+    let min_vars = params.folding_factor as usize;
+    if proof.dyn_table_idx != expected_dyn_table_idx
+        || proof.query_vars != expected_query_vars
+        || expected_query_vars < min_vars
+        || expected_query_vars > 28
+    {
         return Err(PkntError::Bw0Divergence {
             tap_id: format!("logup_u16.{}.shape", proof.label),
             layer_idx: 0,
@@ -613,24 +633,27 @@ pub fn verify_logup_u16_range_bound(
     let zeta = sample_ef(challenger);
     observe_root(challenger, &proof.inverse_commit.root_bytes);
 
-    let grand_sum = ef_from_u64_pair(proof.grand_sum.0, proof.grand_sum.1);
-    let (r_q_sum, hq_at_q_sum) = verify_linear_sumcheck(
+    let grand_sum = try_ef_from_u64_pair(proof.grand_sum.0, proof.grand_sum.1)?;
+    let (r_q_sum, hq_at_q_sum) = verify_linear_sumcheck_arity(
         grand_sum,
         &proof.query_sum_proof,
+        expected_query_vars,
         challenger,
         &format!("logup_u16.{}.q_sum", proof.label),
     )?;
-    let (r_t_sum, ht_at_t_sum) = verify_linear_sumcheck(
+    let (r_t_sum, ht_at_t_sum) = verify_linear_sumcheck_arity(
         grand_sum,
         &proof.table_sum_proof,
+        table_vars,
         challenger,
         &format!("logup_u16.{}.t_sum", proof.label),
     )?;
 
     let beta_q = sample_ef_vec(challenger, proof.query_vars);
-    let (r_q_zero, eq_q_val, hq_at_q_zero, denom_q_at_q_zero) = verify_triple_sumcheck(
+    let (r_q_zero, eq_q_val, hq_at_q_zero, denom_q_at_q_zero) = verify_triple_sumcheck_arity(
         EF::ONE,
         &proof.query_inv_zero_proof,
+        expected_query_vars,
         challenger,
         &format!("logup_u16.{}.q_zero", proof.label),
     )?;
@@ -644,10 +667,11 @@ pub fn verify_logup_u16_range_bound(
     }
 
     let beta_t = sample_ef_vec(challenger, table_vars);
-    let m_bt = ef_from_u64_pair(proof.claimed_m_at_beta_t.0, proof.claimed_m_at_beta_t.1);
-    let (r_t_zero, eq_t_val, ht_at_t_zero, denom_t_at_t_zero) = verify_triple_sumcheck(
+    let m_bt = try_ef_from_u64_pair(proof.claimed_m_at_beta_t.0, proof.claimed_m_at_beta_t.1)?;
+    let (r_t_zero, eq_t_val, ht_at_t_zero, denom_t_at_t_zero) = verify_triple_sumcheck_arity(
         m_bt,
         &proof.table_inv_zero_proof,
+        table_vars,
         challenger,
         &format!("logup_u16.{}.t_zero", proof.label),
     )?;
@@ -672,7 +696,7 @@ pub fn verify_logup_u16_range_bound(
     }
 
     // Check query denominator `zeta - claimed_dyn_col_eval` (dyn_col_eval will be opened from outer dynamic WHIR).
-    let claimed_q = ef_from_u64_pair(proof.claimed_dyn_col_eval.0, proof.claimed_dyn_col_eval.1);
+    let claimed_q = try_ef_from_u64_pair(proof.claimed_dyn_col_eval.0, proof.claimed_dyn_col_eval.1)?;
     if denom_q_at_q_zero != zeta - claimed_q {
         return Err(PkntError::Bw0Divergence {
             tap_id: format!("logup_u16.{}.q_denom", proof.label),
@@ -930,10 +954,14 @@ pub fn verify_logup_range_bound_shifted(
     params: &WhirParams,
     challenger: &mut PkntChallenger,
 ) -> Result<LogUpDynColOpening, PkntError> {
+    params.validate()?;
+    let min_bits = params.folding_factor as usize;
     if proof.col_table_idx != expected_col_table_idx
         || proof.query_vars != expected_query_vars
         || proof.shift_offset != expected_shift_offset
         || proof.table_bits != expected_table_bits
+        || expected_query_vars < min_bits
+        || expected_query_vars > 28
     {
         return Err(PkntError::Bw0Divergence {
             tap_id: format!("logup_range.{}.shape", proof.label),
@@ -942,7 +970,6 @@ pub fn verify_logup_range_bound_shifted(
             reason: "shifted range proof table_idx / query_vars / shift / table_bits mismatch".into(),
         });
     }
-    let min_bits = params.folding_factor as usize;
     if expected_table_bits < min_bits || expected_table_bits > 16 {
         return Err(PkntError::InvalidFixture("invalid shifted range table_bits".into()));
     }
@@ -951,24 +978,27 @@ pub fn verify_logup_range_bound_shifted(
     let zeta = sample_ef(challenger);
     observe_root(challenger, &proof.inverse_commit.root_bytes);
 
-    let grand_sum = ef_from_u64_pair(proof.grand_sum.0, proof.grand_sum.1);
-    let (r_q_sum, hq_at_q_sum) = verify_linear_sumcheck(
+    let grand_sum = try_ef_from_u64_pair(proof.grand_sum.0, proof.grand_sum.1)?;
+    let (r_q_sum, hq_at_q_sum) = verify_linear_sumcheck_arity(
         grand_sum,
         &proof.query_sum_proof,
+        expected_query_vars,
         challenger,
         &format!("logup_range.{}.q_sum", proof.label),
     )?;
-    let (r_t_sum, ht_at_t_sum) = verify_linear_sumcheck(
+    let (r_t_sum, ht_at_t_sum) = verify_linear_sumcheck_arity(
         grand_sum,
         &proof.table_sum_proof,
+        expected_table_bits,
         challenger,
         &format!("logup_range.{}.t_sum", proof.label),
     )?;
 
     let beta_q = sample_ef_vec(challenger, proof.query_vars);
-    let (r_q_zero, eq_q_val, hq_at_q_zero, denom_q_at_q_zero) = verify_triple_sumcheck(
+    let (r_q_zero, eq_q_val, hq_at_q_zero, denom_q_at_q_zero) = verify_triple_sumcheck_arity(
         EF::ONE,
         &proof.query_inv_zero_proof,
+        expected_query_vars,
         challenger,
         &format!("logup_range.{}.q_zero", proof.label),
     )?;
@@ -982,10 +1012,11 @@ pub fn verify_logup_range_bound_shifted(
     }
 
     let beta_t = sample_ef_vec(challenger, expected_table_bits);
-    let m_bt = ef_from_u64_pair(proof.claimed_m_at_beta_t.0, proof.claimed_m_at_beta_t.1);
-    let (r_t_zero, eq_t_val, ht_at_t_zero, denom_t_at_t_zero) = verify_triple_sumcheck(
+    let m_bt = try_ef_from_u64_pair(proof.claimed_m_at_beta_t.0, proof.claimed_m_at_beta_t.1)?;
+    let (r_t_zero, eq_t_val, ht_at_t_zero, denom_t_at_t_zero) = verify_triple_sumcheck_arity(
         m_bt,
         &proof.table_inv_zero_proof,
+        expected_table_bits,
         challenger,
         &format!("logup_range.{}.t_zero", proof.label),
     )?;
@@ -1010,7 +1041,7 @@ pub fn verify_logup_range_bound_shifted(
     }
 
     // Check query denominator `zeta - (claimed_q + shift_offset)`!
-    let claimed_q = ef_from_u64_pair(proof.claimed_col_eval.0, proof.claimed_col_eval.1);
+    let claimed_q = try_ef_from_u64_pair(proof.claimed_col_eval.0, proof.claimed_col_eval.1)?;
     let expected_denom_q = zeta - (claimed_q + EF::from_u64(expected_shift_offset));
     if denom_q_at_q_zero != expected_denom_q {
         return Err(PkntError::Bw0Divergence {
@@ -1124,5 +1155,36 @@ mod tests {
         bad_proof.grand_sum.0 = bad_proof.grand_sum.0.wrapping_add(1);
         let mut bad_v = new_p3_challenger(b"logup-test");
         assert!(verify_logup_table_proof(&bad_proof, &params, &mut bad_v).is_err());
+
+        // Tamper 3: truncated sumcheck arity (num_vars = 0 bypass attack) -> verifier rejects
+        let mut zero_arity = proof.clone();
+        zero_arity.query_sum_proof = LinearSumcheckProof {
+            num_vars: 0,
+            rounds: vec![],
+            final_eval: zero_arity.grand_sum,
+        };
+        let mut bad_v3 = new_p3_challenger(b"logup-test");
+        assert!(verify_logup_table_proof(&zero_arity, &params, &mut bad_v3).is_err());
+    }
+
+    #[test]
+    fn logup_u16_range_rejects_zero_arity_sumcheck_bypass() {
+        let params = WhirParams::johnson_100bit();
+        let valid_col: Vec<F> = (0..16_u64).map(F::from_u64).collect();
+        let mut p_ch = new_p3_challenger(b"logup-u16-arity-test");
+        let (proof, _) = prove_logup_u16_range_bound("rng", 0, &valid_col, &params, &mut p_ch).unwrap();
+
+        let mut v_ch = new_p3_challenger(b"logup-u16-arity-test");
+        assert!(verify_logup_u16_range_bound(&proof, 0, 4, &params, &mut v_ch).is_ok());
+
+        // Truncate query_sum_proof to num_vars = 0 -> MUST fail closed
+        let mut bad = proof.clone();
+        bad.query_sum_proof = LinearSumcheckProof {
+            num_vars: 0,
+            rounds: vec![],
+            final_eval: bad.grand_sum,
+        };
+        let mut bad_ch = new_p3_challenger(b"logup-u16-arity-test");
+        assert!(verify_logup_u16_range_bound(&bad, 0, 4, &params, &mut bad_ch).is_err());
     }
 }

@@ -614,6 +614,24 @@ fn run() -> Result<(), PkntError> {
                 let card_rel = entry["card_file"]
                     .as_str()
                     .ok_or_else(|| PkntError::InvalidFixture("missing card_file".into()))?;
+                for (lbl, rel) in [("proof_file", proof_rel), ("card_file", card_rel)] {
+                    let p = std::path::Path::new(rel);
+                    if rel.is_empty()
+                        || p.is_absolute()
+                        || p.components().any(|c| {
+                            matches!(
+                                c,
+                                std::path::Component::ParentDir
+                                    | std::path::Component::RootDir
+                                    | std::path::Component::Prefix(_)
+                            )
+                        })
+                    {
+                        return Err(PkntError::InvalidFixture(format!(
+                            "unsafe suite manifest path for {lbl}: {rel}"
+                        )));
+                    }
+                }
                 let proof_bytes = fs::read(suite_dir.join(proof_rel))?;
                 let card_raw = fs::read_to_string(suite_dir.join(card_rel))?;
                 let bundle: BitAgentFlowProofBundle =

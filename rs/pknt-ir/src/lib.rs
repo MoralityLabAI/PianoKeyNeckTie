@@ -103,7 +103,13 @@ pub fn verify_nullspace_bound(
     }
     let lhs_coeff = RATIO_FP_SCALE * RATIO_FP_SCALE - eta * eta;
     let rhs_coeff = (RATIO_FP_SCALE - delta) * RATIO_FP_SCALE;
-    lhs_coeff.saturating_mul(dz_s_norm_sq) <= rhs_coeff.saturating_mul(projected_q_norm_sq)
+    match (
+        lhs_coeff.checked_mul(dz_s_norm_sq),
+        rhs_coeff.checked_mul(projected_q_norm_sq),
+    ) {
+        (Some(lhs), Some(rhs)) => lhs <= rhs,
+        _ => false,
+    }
 }
 
 /// Predicate I2b-Delta per-prompt residual dominance check:
@@ -117,9 +123,13 @@ pub fn verify_delta_activation_cap(
     if kappa > RATIO_FP_SCALE {
         return false;
     }
-    let lhs = (RATIO_FP_SCALE * RATIO_FP_SCALE).saturating_mul(dz_delta_norm_sq);
-    let rhs = (kappa * kappa).saturating_mul(dz_s_norm_sq);
-    lhs <= rhs
+    match (
+        (RATIO_FP_SCALE * RATIO_FP_SCALE).checked_mul(dz_delta_norm_sq),
+        (kappa * kappa).checked_mul(dz_s_norm_sq),
+    ) {
+        (Some(lhs), Some(rhs)) => lhs <= rhs,
+        _ => false,
+    }
 }
 
 /// Formats a 32-byte BLAKE3 hash with `0x` lowercase hex prefix.
@@ -343,11 +353,32 @@ pub struct M0Fixture {
     pub doc_ids: Vec<i32>,
 }
 
+fn safe_fixture_child(fixture_dir: &Path, filename: &str) -> Result<PathBuf, PkntError> {
+    if filename.is_empty()
+        || filename.contains('/')
+        || filename.contains('\\')
+        || filename.contains('\0')
+        || filename == "."
+        || filename == ".."
+    {
+        return Err(PkntError::InvalidFixture(format!(
+            "unsafe fixture filename (path traversal rejected): {filename}"
+        )));
+    }
+    let p = Path::new(filename);
+    if p.is_absolute() || p.components().count() != 1 {
+        return Err(PkntError::InvalidFixture(format!(
+            "unsafe fixture filename (must be a single basename): {filename}"
+        )));
+    }
+    Ok(fixture_dir.join(p))
+}
+
 impl M0Fixture {
     pub fn load(fixture_dir: &Path) -> Result<Self, PkntError> {
         let meta: M0FixtureMeta =
             serde_json::from_str(&fs::read_to_string(fixture_dir.join("m0_fixture.json"))?)?;
-        let luts = LutBundle::load(&fixture_dir.join(&meta.lut_bundle_filename))?;
+        let luts = LutBundle::load(&safe_fixture_child(fixture_dir, &meta.lut_bundle_filename)?)?;
         if luts.digest != meta.lut_bundle_blake3 {
             return Err(PkntError::InvalidLut(format!(
                 "digest {} != {}",
@@ -355,9 +386,9 @@ impl M0Fixture {
             )));
         }
 
-        let w_raw = fs::read(fixture_dir.join(&meta.weights_bin_filename))?;
+        let w_raw = fs::read(safe_fixture_child(fixture_dir, &meta.weights_bin_filename)?)?;
         let w_map = slice_verified_tensors(&w_raw, &meta.weight_tensors)?;
-        let t_raw = fs::read(fixture_dir.join(&meta.tokens_bin_filename))?;
+        let t_raw = fs::read(safe_fixture_child(fixture_dir, &meta.tokens_bin_filename)?)?;
         let t_map = slice_verified_tensors(&t_raw, &meta.token_tensors)?;
 
         Ok(Self {
@@ -682,7 +713,10 @@ impl Bw0TraceDumper {
         shape: Vec<usize>,
         values: &[i64],
     ) -> Result<(), PkntError> {
-        let expected: usize = shape.iter().product();
+        let expected: usize = shape
+            .iter()
+            .try_fold(1_usize, |acc, &dim| acc.checked_mul(dim))
+            .ok_or_else(|| PkntError::InvalidFixture("checkpoint shape product overflow".into()))?;
         if expected != values.len() {
             return Err(PkntError::ShapeMismatch {
                 expected,
@@ -789,6 +823,8 @@ pub fn verify_bw0_trace_pair(lhs_dir: &Path, rhs_dir: &Path) -> Result<(), PkntE
 
     let mut lhs_file = File::open(lhs_dir.join("trace.bin"))?;
     let mut rhs_file = File::open(rhs_dir.join("trace.bin"))?;
+    let lhs_len = lhs_file.metadata()?.len();
+    let rhs_len = rhs_file.metadata()?.len();
 
     for (c_l, c_r) in lhs_meta.checkpoints.iter().zip(rhs_meta.checkpoints.iter()) {
         if c_l.tap_id != c_r.tap_id
@@ -814,6 +850,20 @@ pub fn verify_bw0_trace_pair(lhs_dir: &Path, rhs_dir: &Path) -> Result<(), PkntE
             });
         }
         if c_l.blake3 != c_r.blake3 {
+            let lhs_end = c_l.blob_offset.checked_add(c_l.blob_len);
+            let rhs_end = c_r.blob_offset.checked_add(c_r.blob_len);
+            if c_l.blob_len != c_r.blob_len
+                || c_l.blob_len % 8 != 0
+                || lhs_end.map_or(true, |e| e > lhs_len)
+                || rhs_end.map_or(true, |e| e > rhs_len)
+            {
+                return Err(PkntError::Bw0Divergence {
+                    tap_id: c_l.tap_id.clone(),
+                    layer_idx: c_l.layer_idx,
+                    recurrence_step: c_l.recurrence_step,
+                    reason: "checkpoint blob range out of bounds or misaligned".into(),
+                });
+            }
             let mut buf_l = vec![0_u8; c_l.blob_len as usize];
             let mut buf_r = vec![0_u8; c_r.blob_len as usize];
             lhs_file.seek(SeekFrom::Start(c_l.blob_offset))?;
@@ -872,5 +922,11 @@ mod tests {
         assert!(!verify_nullspace_bound(1_000_000, 900_000, 1500, 12));
         assert!(verify_delta_activation_cap(10_000, 1_000_000, 1000));
         assert!(!verify_delta_activation_cap(10_001, 1_000_000, 1000));
+        // Fail-closed on u128 overflow (previously saturated both sides to u128::MAX and returned true)
+        assert!(!verify_delta_activation_cap(u128::MAX, u128::MAX / 100, 1000));
+        assert!(!verify_nullspace_bound(u128::MAX, u128::MAX / 10, 1500, 12));
+        // Reject path traversal in fixture filenames
+        assert!(safe_fixture_child(Path::new("/tmp"), "../secret.bin").is_err());
+        assert!(safe_fixture_child(Path::new("/tmp"), "sub/weights.bin").is_err());
     }
 }
